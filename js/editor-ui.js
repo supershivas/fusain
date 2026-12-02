@@ -8,7 +8,7 @@ import {
 import { FONTS, loadFont, importFont, fontName } from './fonts.js';
 import { BRUSH_GROUPS, previewBrush, BLEND_MODES } from './raster.js';
 import { attach, fit, view, zoomAt, requestRender, resize, invalidate, colorAt, rotateView, hooks, toScreen, toPage, bubbleRotHandle } from './view.js';
-import { colorDrop, fillSelection } from './tools.js';
+import { colorDrop, fillSelection, setBubblePlacer } from './tools.js';
 import { attachInput, typing } from './input.js';
 import { LAYOUTS, pageSize, panelStroke, DRAFT_COLORS, bppOf, mmToPx, FOLIO_POSITIONS, GRADIENT_PRESETS, cloneStops, cssGradient, gradientPreset, gradientName } from './model.js';
 import { allTramas, tramaById, drawTramaSwatch, encodeTrama, saveToLibrary, removeFromLibrary, DITHER_METHODS, ditherGray, imageToGray } from './tramas.js';
@@ -40,7 +40,11 @@ export const TOOLS = [
 // Outils de la case (dessin) et de la planche (cases et pages) ; « Déplacer la vue » sert aux deux.
 const CASE_TOOLS = ['pencil', 'eraser', 'smudge', 'fill', 'shape', 'mask', 'select', 'bubble'];
 const PAGE_TOOLS = ['layout', 'pan'];
-const toolsOfLevel = () => TOOLS.filter(t => (ed.focus ? t.id !== 'layout' : PAGE_TOOLS.includes(t.id)));
+// Barre d'outils réduite à l'essentiel : dans la case, pinceau, gomme, remplir, sélection, bulles ; sur la planche, les cases.
+// Les autres outils (estompe, formes, masque, déplacer la vue) restent au clavier et dans le menu « … » de la planche ;
+// l'outil actif s'ajoute à la barre tant qu'il est choisi. Formes : le pinceau redresse un trait tenu immobile (QuickShape).
+const BAR_TOOLS = { case: ['pencil', 'eraser', 'fill', 'select', 'bubble'], page: ['layout'] };
+const toolsOfLevel = () => { const keep = BAR_TOOLS[ed.focus ? 'case' : 'page']; return TOOLS.filter(t => keep.includes(t.id) || (t.id === ed.tool && (ed.focus ? t.id !== 'layout' : PAGE_TOOLS.includes(t.id)))); };
 const SHAPES = [{ id: 'line', icon: 'slash', label: 'Ligne' }, { id: 'rect', icon: 'square', label: 'Rectangle' }, { id: 'ellipse', icon: 'circle', label: 'Ellipse' }];
 const TABS = [{ id: 'layers', icon: 'stack-2', label: 'Calques' }, { id: 'page', icon: 'files', label: 'Page' }];
 
@@ -161,11 +165,11 @@ export function mountEditor(el) {
     if (what === 'undo') { updateUndo(); if (ed.tool === 'layout') renderOptbar(); }
     else if (what === 'sel' || (what === 'clip' && ed.tool === 'select')) renderOptbar();
     else if (what === 'panels') renderAll();
-    else if (what === 'project' || what === 'page') { enterPageLevel(); renderAll(); fit(); }
+    else if (what === 'project' || what === 'page') { closeBubblePick(); enterPageLevel(); renderAll(); fit(); }
     else if (what === 'panel') { renderDock(); renderOptbar(); renderZoombar(); if (ed.focus) fit(); }
     else if (what === 'layers') renderDock();
     else if (what === 'bubbles') { renderDock(); if (ed.tool === 'bubble') renderOptbar(); }
-    else if (what === 'tool') { renderOptbar(); renderDock(); }
+    else if (what === 'tool') { closeBubblePick(); renderOptbar(); renderDock(); }
     else if (what === 'bubble-added') { renderOptbar(); renderDock(); setTimeout(openBubbleEdit, 0); }
   });
   keyHandler = onKey;
@@ -173,6 +177,8 @@ export function mountEditor(el) {
   window.addEventListener('fusain:library', onLibrary);
   document.addEventListener('pointerdown', closeColorOutside, true);
   document.addEventListener('pointerdown', closeMiniOpts, true);
+  document.addEventListener('pointerdown', closeBubblePickOutside, true);
+  setBubblePlacer(openBubblePick);
   fsListener = () => { renderToolbar(); renderDock(); setTimeout(resize, 100); };
   onFullscreenChange(fsListener);
   setTimeout(resize, 0);
@@ -188,6 +194,9 @@ function closeColorOutside(e) {
 function onLibrary() { if (!ed.project) return; const pe = $('#pop', root); if (pe) pe._html = ''; renderOptbar(); renderDock(); renderPop(); }
 
 export function unmountEditor() {
+  closeBubblePick(); setBubblePlacer(null);
+  document.removeEventListener('pointerdown', closeBubblePickOutside, true);
+  document.body.classList.remove('drawing');
   window.removeEventListener('fusain:library', onLibrary);
   document.removeEventListener('pointerdown', closeColorOutside, true);
   document.removeEventListener('pointerdown', closeMiniOpts, true);
@@ -200,6 +209,7 @@ function renderAll() { renderToolbar(); renderOptbar(); renderZoombar(); renderD
 // ───────────────────────── Barre d'outils ─────────────────────────
 
 function renderToolbar() {
+  document.body.classList.toggle('drawing', !!ed.focus);   // dessin pur : l'en-tête n'a plus le menu « … »
   const open = ed.focus ? '' : `<button class="icon-btn icon-only" data-z="focus" title="Dessiner dans la case ${page().panels.indexOf(panel()) + 1} (double toucher sur une case)" aria-label="Dessiner dans la case ${page().panels.indexOf(panel()) + 1}">${icon('pencil')}</button>`;
   $('#toolbar', root).innerHTML = toolsOfLevel().map(t => {
     const ic = t.id === 'shape' ? SHAPES.find(s => s.id === ed.shapeKind).icon : t.icon;
@@ -428,7 +438,7 @@ export function renderOptbar() {
         <span class="row tight">
           <button class="icon-btn icon-only" data-freebubble="1" title="Dessiner une bulle à la main" aria-label="Dessiner une bulle à la main">${icon('writing')}</button></span>`
         + (b ? `<span class="hint">Barre sur la bulle : écrire, forme, queue, réglages.</span>`
-          : `<span class="hint">Touche une case pour y poser une bulle, une bulle pour la régler.</span>`);
+          : `<span class="hint">Touche la case là où poser la bulle, puis choisis son type. Touche une bulle pour la régler.</span>`);
   } else if (t === 'layout') {
     const pn = panel(), idx = page().panels.indexOf(pn), ARROW = { left: 'arrow-left', right: 'arrow-right', up: 'arrow-up', down: 'arrow-down' };
     const pv = ed.addPreview && ed.addPreview.panelId === pn.id ? ed.addPreview : null;
@@ -1106,6 +1116,41 @@ let miniTimer = null;
 function refreshMiniSoon() { if (!dockMini && !(dockOpen && ed.focus)) return; clearTimeout(miniTimer); miniTimer = setTimeout(() => { const d = $('#dock', root); if (d && (dockMini || dockOpen)) paintMiniThumbs(d); }, 350); }
 
 // Liste déroulante de l'outil Bulle : modèles du programme puis « Mes modèles » ; un toucher sur la page y pose une bulle de ce modèle.
+// ── Pose d'une bulle : un toucher dans la case ouvre d'abord le choix du type, à l'endroit touché ──
+let bpick = null;
+function openBubblePick(pt, panelId) {
+  closeBubblePick();
+  const wrap = $('.canvas-wrap', root);
+  if (!wrap) return;
+  const sc = toScreen(pt.x, pt.y), kindIcon = t => icon((BUBBLE_KINDS.find(k => k.id === t.kind) || BUBBLE_KINDS[0]).icon);
+  const dot = document.createElement('div'); dot.className = 'bpick-dot'; dot.style.left = sc.x + 'px'; dot.style.top = sc.y + 'px';
+  const el = document.createElement('div'); el.className = 'bpick'; el.setAttribute('role', 'menu'); el.setAttribute('aria-label', 'Type de bulle');
+  el.innerHTML = `<div class="bpick-title">Type de bulle</div>${allBubbleTemplates().map(t =>
+    `<button type="button" role="menuitem" class="bpick-item ${t.id === ed.bubbleTemplate ? 'on' : ''}" data-pickt="${t.id}">${kindIcon(t)}<span>${esc(t.name)}</span></button>`).join('')}
+    <button type="button" role="menuitem" class="bpick-item" data-pickt="free">${icon('writing')}<span>Dessinée à la main</span></button>`;
+  wrap.append(dot, el);
+  const W = wrap.clientWidth, H = wrap.clientHeight, w = el.offsetWidth, h = el.offsetHeight;
+  el.style.left = Math.max(8, Math.min(sc.x + 16 + w > W - 8 ? sc.x - 16 - w : sc.x + 16, W - w - 8)) + 'px';
+  el.style.top = Math.max(8, Math.min(sc.y - 24, H - h - 8)) + 'px';
+  el.addEventListener('click', e => {
+    const b = e.target.closest('[data-pickt]');
+    if (!b) return;
+    const id = b.dataset.pickt;
+    closeBubblePick();
+    if (id === 'free') { ed.bubbleDraw = true; renderOptbar(); return; }
+    ed.bubbleTemplate = id; savePrefs();
+    selectPanel(panelId); addTemplateBubble({ x: pt.x, y: pt.y }); notify('bubble-added');
+  });
+  bpick = { el, dot };
+}
+function closeBubblePick() { if (bpick) { bpick.el.remove(); bpick.dot.remove(); bpick = null; } }
+// Un toucher hors du choix le referme sans rien poser (et sans dessiner, ni poser une autre bulle).
+function closeBubblePickOutside(e) {
+  if (!bpick || e.target.closest('.bpick')) return;
+  closeBubblePick();
+  if (e.target.id === 'view') { e.stopPropagation(); e.preventDefault(); }
+}
+
 function bubbleTplList() {
   const all = allBubbleTemplates(), cust = all.filter(t => t.id.startsWith('bt')), std = all.filter(t => !t.id.startsWith('bt'));
   const ic = t => icon((BUBBLE_KINDS.find(k => k.id === t.kind) || BUBBLE_KINDS[0]).icon);
@@ -2679,6 +2724,7 @@ function onKey(e) {
     if (e.key === 'Enter') { e.preventDefault(); if (confirmAdd()) toast('Case ajoutée.', { actionLabel: 'Annuler', duration: 6000, onAction: undo }); return; }
     if (e.key === 'Escape') { e.preventDefault(); cancelAdd(); return; }
   }
+  if (e.key === 'Escape' && bpick) { closeBubblePick(); return; }
   if (e.key === 'Escape' && popId && !modalOpen()) { popId = null; renderOptbar(); renderPop(); return; }
   if (e.key === 'Escape' && ed.tool === 'select' && !modalOpen() && !typing(e)) { polyCancel(); clearSelection(); renderOptbar(); return; }
   if (typing(e) || modalOpen()) return;

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.66.0 — 2026-12-02
+- Barre d'outils allégée : pinceau, gomme, remplir, sélection, bulles ; estompe, formes, masque et déplacer la vue passent au clavier et au menu « … » de la planche
+- Pinceau : un trait tenu immobile à la fin se redresse en ligne droite (ou en ellipse s'il se referme)
+- Bulles : un toucher dans la case propose d'abord le type de bulle, puis la pose à cet endroit ; le menu « … » n'apparaît plus pendant le dessin
+
 ## 1.65.0 — 2026-12-02
 - Éditeur : plus de barre de menus ; une flèche de retour à l'accueil à gauche, toutes les commandes dans le bouton « … » à droite
 - Plus de bande vide en bas de l'écran sur iPad : la barre du bas descend jusqu'au bord

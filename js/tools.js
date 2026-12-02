@@ -16,6 +16,9 @@ import { insideSelection, hitSelHandle, beginScale, scaleMove, endScale, cancelS
 
 let session = null, hinted = null;   // hinted : dernier calque d'aplat signalé (référence active)
 export const busy = () => !!session;
+// Pose d'une bulle : l'interface demande d'abord le type (placer(pt, panelId)) ; sans elle, le modèle courant est posé.
+let bubblePlacer = null;
+export function setBubblePlacer(fn) { bubblePlacer = fn; }
 // Redimensionner la sélection : un doigt posé en plus pendant le geste (ou Maj) déforme librement au lieu de garder les proportions.
 export const wantsModifier = () => !!session && session.kind === 'selscale';
 export function remodify(held) { if (wantsModifier() && session.last) scaleMove(session, session.last, !!session.last.shift || held > 0); }
@@ -98,6 +101,52 @@ function segment(s, x0, y0, x1, y1, d0, d1) {
   for (const f of s.mir) { const [a, b] = f(x0, y0), [c, d] = f(x1, y1); strokeSegment(s.ctx, a, b, c, d, d0, d1); }
 }
 
+// ── QuickShape : un trait de pinceau ou de gomme tenu immobile à la fin se redresse ──
+// en ligne droite (dont l'extrémité suit ensuite le stylet), ou en ellipse si le trait revient près de son départ.
+// Le trait est défait puis redessiné avec le même pinceau, en une seule entrée d'historique.
+const QS_MS = 600;
+function qsArm(s, pt) {
+  const sx = pt.x * view.s, sy = pt.y * view.s, q = s.qs;
+  if (q.anchor && Math.hypot(sx - q.anchor.x, sy - q.anchor.y) < 4) return;   // simple tremblement : l'attente continue
+  q.anchor = { x: sx, y: sy };
+  clearTimeout(q.timer);
+  q.timer = setTimeout(() => { if (session === s && !q.shape) qsSnap(s); }, QS_MS);
+}
+function qsSnap(s) {
+  const pts = s.qs.pts;
+  if (pts.length < 4) return;
+  let len = 0, x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, dsum = 0;
+  pts.forEach((q, i) => {
+    if (i) len += Math.hypot(q.x - pts[i - 1].x, q.y - pts[i - 1].y);
+    x0 = Math.min(x0, q.x); y0 = Math.min(y0, q.y); x1 = Math.max(x1, q.x); y1 = Math.max(y1, q.y); dsum += q.d;
+  });
+  if (len * view.s < 40) return;   // trop court pour être une forme
+  const a = pts[0], b = pts[pts.length - 1], closed = Math.hypot(b.x - a.x, b.y - a.y) < len * 0.18 && Math.min(x1 - x0, y1 - y0) * view.s > 24;
+  s.qs.d = Math.max(1, Math.round(dsum / pts.length));
+  s.qs.shape = closed ? { kind: 'ellipse', x0, y0, x1, y1 } : { kind: 'line', x0: a.x, y0: a.y };
+  qsDraw(s, b.x, b.y);
+  toast(closed ? 'Ellipse' : 'Ligne droite : glisse pour orienter, relève pour poser.', { duration: 1200 });
+}
+function qsDraw(s, ex, ey) {
+  const sh = s.qs.shape, d = s.qs.d;
+  ed.undo.rollback();
+  ed.undo.begin(sh.kind === 'line' ? 'Ligne' : 'Ellipse');
+  s.ctx = makeCtx(s.p, s.layer, s.qs.paint, true);
+  if (s.qs.brush) s.ctx.brush = { ...s.qs.brush, n: 0 };
+  if (sh.kind === 'line') segment(s, sh.x0, sh.y0, ex, ey, d, d);
+  else {
+    const cx = (sh.x0 + sh.x1) / 2, cy = (sh.y0 + sh.y1) / 2, rx = (sh.x1 - sh.x0) / 2, ry = (sh.y1 - sh.y0) / 2;
+    const n = Math.max(32, Math.round(Math.PI * (rx + ry) / 3));
+    let px = cx + rx, py = cy;
+    for (let i = 1; i <= n; i++) {
+      const t = i / n * Math.PI * 2, nx = Math.round(cx + rx * Math.cos(t)), ny = Math.round(cy + ry * Math.sin(t));
+      segment(s, px, py, nx, ny, d, d); px = nx; py = ny;
+    }
+  }
+  s.ctx.dirty = null;
+  invalidate(s.p);
+}
+
 function flush(s) {
   if (!s.ctx.dirty) return;
   const d = s.ctx.dirty;
@@ -170,6 +219,7 @@ function begin(p, pt) {
     session = { kind: 'stroke', p, layer, ctx: makeCtx(p, layer, paint, tool !== 'mask'), last: { x: lx, y: ly, d }, travel: 0, speed: 0, pos: { x: lx, y: ly }, target: { x: lx, y: ly }, mir: tool === 'mask' ? [] : mirrorsOf(p) };
     if (tool !== 'mask' && guideMode(page()) !== 'off') session.gst = { start: { x: pt.x, y: pt.y }, dir: null };
     if (sp) session.ctx.brush = { spec: sp, seed: Math.floor(Math.random() * 1e6), n: 0, pr: pressureOf(pt) };
+    if (tool !== 'mask' && ed.quickShape !== false) session.qs = { pts: [{ x: lx, y: ly, d }], paint, brush: session.ctx.brush, timer: 0, anchor: null, shape: null };
     stampBrush(session.ctx, lx, ly, d);
     for (const f of session.mir) stampBrush(session.ctx, ...f(lx, ly), d);
     flush(session);
@@ -264,6 +314,7 @@ export function move(pt) {
   if (session.kind === 'stroke') {
     if (session.gst) { const q = guidedPoint(page(), session.gst, pt, 6 / view.s); if (!q) return; pt = q; }
     const s = session, tx = Math.floor(pt.x - s.p.ex), ty = Math.floor(pt.y - s.p.ey);
+    if (s.qs && s.qs.shape) { if (s.qs.shape.kind === 'line') qsDraw(s, tx, ty); return; }   // forme redressée : la ligne suit le stylet
     s.target = { x: tx, y: ty };
     // stabilisation : le tampon suit le doigt avec un léger retard, ce qui lisse les tremblements
     const k = s.ctx.brush && s.ctx.brush.spec.smooth ? 1 - s.ctx.brush.spec.smooth * 0.8 : 1;
@@ -273,6 +324,7 @@ export function move(pt) {
     segment(s, s.last.x, s.last.y, lx, ly, s.last.d, d);
     s.last = { x: lx, y: ly, d };
     flush(s);
+    if (s.qs) { s.qs.pts.push({ x: lx, y: ly, d }); qsArm(s, pt); }
   } else if (session.kind === 'shape') {
     pt = guidedLineEnd(session, pt);
     setOverlay({ shape: { kind: ed.shapeKind, x0: session.x0, y0: session.y0, x1: pt.x, y1: pt.y } });
@@ -312,7 +364,8 @@ export function up() {
   if (!s) return;
   if (s.kind === 'guide') { markChanged(); requestRender(); return; }
   if (s.kind === 'stroke') {
-    if (s.ctx.brush && s.ctx.brush.spec.smooth && (s.last.x !== s.target.x || s.last.y !== s.target.y)) {   // rattrape le retard de la stabilisation
+    if (s.qs) clearTimeout(s.qs.timer);
+    if (!(s.qs && s.qs.shape) && s.ctx.brush && s.ctx.brush.spec.smooth && (s.last.x !== s.target.x || s.last.y !== s.target.y)) {   // rattrape le retard de la stabilisation
       segment(s, s.last.x, s.last.y, s.target.x, s.target.y, s.last.d, Math.max(1, Math.round(s.last.d * 0.5))); flush(s);
     }
     const entry = ed.undo.commit(); markChanged();
@@ -363,7 +416,7 @@ export function up() {
 export function cancel() {
   const s = session; session = null;
   if (!s) return;
-  if (s.kind === 'stroke') { ed.undo.rollback(); invalidate(s.p); }
+  if (s.kind === 'stroke') { if (s.qs) clearTimeout(s.qs.timer); ed.undo.rollback(); invalidate(s.p); }
   else if (s.kind === 'guide') { page().guide = s.from; requestRender(); }
   else if (s.kind === 'shape') setOverlay({ shape: null });
   else if (s.kind === 'free') setOverlay({ free: null });
@@ -505,7 +558,10 @@ function bubbleDown(pt) {
     if (hitBubble(bb, pt.x, pt.y)) { selectBubble(bb.id); if (!bb.locked) start(bb, 'move', pt); return; }
   }
   const into = panelAt(pt.x, pt.y);
-  if (into) { selectPanel(into.id); addTemplateBubble({ x: pt.x, y: pt.y }); notify('bubble-added'); return; }   // un toucher dans une case y pose une bulle du modèle choisi
+  if (into) {   // un toucher dans une case : on choisit le type, puis la bulle se pose à cet endroit
+    if (bubblePlacer) { selectBubble(null); bubblePlacer({ x: pt.x, y: pt.y }, into.id); return; }
+    selectPanel(into.id); addTemplateBubble({ x: pt.x, y: pt.y }); notify('bubble-added'); return;
+  }
   selectBubble(null);
 }
 

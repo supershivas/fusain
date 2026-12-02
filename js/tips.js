@@ -52,6 +52,7 @@ const TIPS = {
   'cw:open': ['Couleur principale', 'Toucher : ouvre la palette. Tirer la pastille sur le dessin : remplit la zone de cette couleur (ColorDrop).'],
   'cw:swap': ['Échanger les couleurs', 'La couleur secondaire devient la principale, et inversement. Touche X.'],
   'cw:reset': ['Noir et blanc', 'Remet le noir en couleur principale et le blanc en secondaire. Touche D.'],
+  pickt: ['Type de bulle', 'Pose une bulle de ce type à l\'endroit touché, puis ouvre la saisie du texte.'],
   'act:color-add': ['Ajouter à la palette', 'Range la couleur principale dans la palette du projet.'],
   'act:pick-color': ['Pipette', 'Touche le dessin pour prendre sa couleur. Un appui long immobile sur le dessin fait de même.'],
   'act:pal-new': ['Nouvelle palette', 'Crée une palette vide dans ce projet.'],
