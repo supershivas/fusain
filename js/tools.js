@@ -1,7 +1,7 @@
 // Outils au pointeur : crayon, pinceau trame, gomme, remplissage, formes, masque, bulles.
 // `down/move/up` reçoivent des points en coordonnées de page : { x, y, pressure, type }.
 import {
-  ed, page, activeLayer, growExtent, toRGBA, fillLayer, moveStrokeBelow, snapNarration, resizeBubbleWidth, selectPanel, markChanged, selectBubble, commitBubbleEdit, snapshotBubble, ensureMask, addFreeBubble, notify, gutterHandles, clampGutter, resizeGutter, gutterPreview, addTemplateBubble, mergePanels, confirmAdd, cancelAdd, splitRects, deleteBubble,
+  ed, page, activeLayer, growExtent, toRGBA, fillLayer, moveStrokeBelow, snapNarration, resizeBubbleWidth, selectPanel, markChanged, selectBubble, commitBubbleEdit, snapshotBubble, ensureMask, addFreeBubble, notify, gutterHandles, clampGutter, snapGutter, resizeGutter, gutterPreview, addTemplateBubble, mergePanels, confirmAdd, cancelAdd, splitRects, deleteBubble,
 } from './editor.js';
 import {
   stampBrush, strokeSegment, smudgeStamp, drawRect, drawEllipse, floodRegion, applyRegion, compositeValues, hexToRgb,
@@ -278,9 +278,10 @@ export function move(pt) {
     setOverlay({ shape: { kind: ed.shapeKind, x0: session.x0, y0: session.y0, x1: pt.x, y1: pt.y } });
     session.x1 = pt.x; session.y1 = pt.y;
   } else if (session.kind === 'gutter') {
-    const h = session.h, v = h.axis === 'v', d = clampGutter(h, (v ? pt.x - session.x0 : pt.y - session.y0));
+    const h = session.h, v = h.axis === 'v', raw = v ? pt.x - session.x0 : pt.y - session.y0;
+    const { d, label } = snapGutter(h, raw, (pt.type === 'touch' ? 16 : 10) / view.s);   // aimant aux partages 1/2, 1/3, 1/4…
     session.d = d;
-    setOverlay({ guide: { axis: h.axis, pos: h.pos + d, s0: h.span[0], s1: h.span[1], panels: gutterPreview(h, d) } });
+    setOverlay({ guide: { axis: h.axis, pos: h.pos + d, s0: h.span[0], s1: h.span[1], panels: gutterPreview(h, d), label } });
   } else if (session.kind === 'ratio') {
     ratioMove(pt);
   } else if (session.kind === 'free') {

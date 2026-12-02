@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.64.0 — 2026-12-02
+- Taille des cases : la gouttière s'aimante aux partages usuels (1/2, 1/3, 2/3, 1/4, 3/4), affichés pendant le geste
+
 ## 1.63.2 — 2026-11-27
 - Remplir : toucher une petite zone (plus étroite que le trou à boucher) la remplit, au lieu de remplir la zone voisine
 

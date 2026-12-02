@@ -566,7 +566,13 @@ function drawGutters(pg, accent) {
   }
   if (g) {
     const v = g.axis === 'v', a = toScreen(v ? g.pos : g.s0, v ? g.s0 : g.pos), b = toScreen(v ? g.pos : g.s1, v ? g.s1 : g.pos);
-    ctx.strokeStyle = accent; ctx.lineWidth = 2; ctx.setLineDash([6, 4]); ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); ctx.setLineDash([]);
+    ctx.strokeStyle = accent; ctx.lineWidth = 2; ctx.setLineDash(g.label ? [] : [6, 4]); ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); ctx.setLineDash([]);
+    if (g.label) {   // partage aimanté : son nom dans une pastille au bout de la gouttière
+      ctx.font = "600 13px 'Inter', sans-serif"; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      const tw = ctx.measureText(g.label).width + 18, cx = v ? a.x : a.x - tw / 2 - 6, cy = v ? a.y - 18 : a.y;
+      ctx.fillStyle = accent; ctx.beginPath(); ctx.roundRect(cx - tw / 2, cy - 12, tw, 24, 12); ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.fillText(g.label, cx, cy + 0.5);
+    }
     // les cases touchées : nouveau cadre et dimensions en direct (en mm)
     const mmOf = px => Math.round(px / ed.project.dpi * 25.4);
     for (const { rect: r } of g.panels || []) {

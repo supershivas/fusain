@@ -569,6 +569,31 @@ export function clampGutter(h, d) {
   return Math.round(Math.max(lo, Math.min(hi, d)));
 }
 
+// Aimantation : la gouttière colle aux partages usuels (1/2, 1/3, 2/3, 1/4, 3/4), gouttières comprises comme dans
+// les dispositions toutes faites. `tol` en pixels de page. Renvoie { d, label } (label null hors aimant).
+const FRACTIONS = [[1, 2], [1, 3], [2, 3], [1, 4], [3, 4]];
+export function snapGutter(h, d, tol) {
+  const v = h.axis === 'v', { w, h: ph } = pageSize(ed.project), gap = mmToPx(ed.project.gutter, ed.project.dpi);
+  const margin = mmToPx(ed.project.margin, ed.project.dpi), by = id => page().panels.find(p => p.id === id);
+  const start = p => (v ? p.x : p.y), end = p => (v ? p.x + p.w : p.y + p.h);
+  const lo = Math.max(...h.L.map(id => start(by(id)))), hi = Math.min(...h.R.map(id => end(by(id))));
+  const pageLo = margin, pageHi = (v ? w : ph) - margin, targets = [];
+  // Partage des deux cases (comme une rangée [1, 2] des dispositions) ; si elles ne couvrent pas toute la page,
+  // aussi la grille de la page (n colonnes égales), pour s'aligner sur les autres rangées.
+  const nested = lo - pageLo > gap || pageHi - hi > gap;
+  for (const [k, n] of FRACTIONS) {
+    targets.push({ pos: lo + k * (hi - lo - gap) / n + gap / 2, label: `${k}/${n}` });
+    if (nested) targets.push({ pos: pageLo + k * (pageHi - pageLo - (n - 1) * gap) / n + (k - 1) * gap + gap / 2, label: `${k}/${n} page` });
+  }
+  let best = null;
+  for (const t of targets) {
+    const dt = clampGutter(h, t.pos - h.pos), dist = Math.abs(h.pos + d - t.pos);
+    if (Math.abs(h.pos + dt - t.pos) > 1 || dist > tol) continue;   // hors d'atteinte, ou interdit par la taille minimale
+    if (!best || dist < best.dist) best = { d: dt, label: t.label, dist };
+  }
+  return best ? { d: best.d, label: best.label } : { d: clampGutter(h, d), label: null };
+}
+
 // Rectangles des cases touchées par une gouttière déplacée de `d` : [{ id, rect }], pour l'aperçu en direct.
 export function gutterPreview(h, d) {
   const v = h.axis === 'v';
