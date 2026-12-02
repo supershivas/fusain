@@ -1,7 +1,7 @@
 {
-  "version": "1.64.0",
+  "version": "1.64.1",
   "date": "2026-12-02",
   "changes": [
-    "Taille des cases : la gouttière s'aimante aux partages usuels (1/2, 1/3, 2/3, 1/4, 3/4), affichés pendant le geste"
+    "Remplir : la zone va jusqu'au bout des coins aigus et entre les hachures, sans bords en escalier ; un contour ouvert ne fuit toujours pas"
   ]
 }

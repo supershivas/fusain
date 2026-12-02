@@ -642,12 +642,51 @@ function floodClosed(src, w, h, sx, sy, r) {
   }
   const core = floodRegion(wall.map(v => v ? INK : 0), w, h, seed % w, (seed / w) | 0, 0);
   const grown = dilate(core.mask, w, h, r);
+  for (let i = 0; i < grown.length; i++) grown[i] = grown[i] && !ink[i] ? 1 : 0;
+  fillPockets(grown, ink, wall, w, h);
   let x0 = w, y0 = h, x1 = -1, y1 = -1;
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const i = y * w + x;
-    if (grown[i] && !ink[i]) { grown[i] = 1; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; } else grown[i] = 0;
+    if (grown[y * w + x]) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
   }
   return x1 < 0 ? null : { mask: grown, x0, y0, x1, y1 };
+}
+
+// Recoins laissés par le regonflement : coins aigus, bandes entre des hachures, fond d'un col en V… Ce sont les zones
+// libres qui bordent la région et restent partout à moins de r d'un trait. On les ajoute, sauf si elles mènent à une
+// zone large (l'autre côté d'un trou du contour, une zone voisine) : celle-là ne doit pas être remplie.
+function fillPockets(region, ink, wall, w, h) {
+  const n = w * h, seen = new Uint8Array(n);
+  let stack = new Int32Array(4096), top = 0, comp = new Int32Array(4096), cn = 0;
+  const free = j => !region[j] && !ink[j] && !seen[j];
+  const push = j => {
+    seen[j] = 1;
+    if (top === stack.length) { const t = new Int32Array(stack.length * 2); t.set(stack); stack = t; }
+    stack[top++] = j;
+  };
+  const visit = start => {   // parcourt toute la composante libre hors région qui part de `start`
+    let open = false; cn = 0; top = 0; push(start);
+    while (top) {
+      const i = stack[--top], x = i % w;
+      if (!wall[i]) open = true;
+      if (!open) {   // une zone large n'est pas gardée : on la parcourt seulement pour ne plus y revenir
+        if (cn === comp.length) { const t = new Int32Array(comp.length * 2); t.set(comp); comp = t; }
+        comp[cn++] = i;
+      }
+      if (x > 0 && free(i - 1)) push(i - 1);
+      if (x < w - 1 && free(i + 1)) push(i + 1);
+      if (i >= w && free(i - w)) push(i - w);
+      if (i + w < n && free(i + w)) push(i + w);
+    }
+    if (!open) for (let k = 0; k < cn; k++) region[comp[k]] = 1;
+  };
+  for (let s = 0; s < n; s++) {
+    if (!region[s] || seen[s]) continue;
+    const x = s % w;
+    if (x > 0 && free(s - 1)) visit(s - 1);
+    if (x < w - 1 && free(s + 1)) visit(s + 1);
+    if (s >= w && free(s - w)) visit(s - w);
+    if (s + w < n && free(s + w)) visit(s + w);
+  }
 }
 
 export function applyRegion(ctx, region) {

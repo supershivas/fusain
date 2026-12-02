@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.64.1 — 2026-12-02
+- Remplir : la zone va jusqu'au bout des coins aigus et entre les hachures, sans bords en escalier ; un contour ouvert ne fuit toujours pas
+
 ## 1.64.0 — 2026-12-02
 - Taille des cases : la gouttière s'aimante aux partages usuels (1/2, 1/3, 2/3, 1/4, 3/4), affichés pendant le geste
 
