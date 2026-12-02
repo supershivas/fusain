@@ -405,14 +405,14 @@ function tramaControl() {
 export function renderOptbar() {
   const o = $('#optbar', root), t = ed.tool;
   let html = '';
-  if (t === 'pencil') html = paletteControl() + tramaControl() + popBtn('brush') + symBtn() + guideBtn();
+  if (t === 'pencil') html = paletteControl() + colorStrip() + tramaControl() + popBtn('brush') + symBtn() + guideBtn();
   else if (t === 'eraser') html = paletteControl() + popBtn('brush') + symBtn() + guideBtn();
-  else if (t === 'fill') html = tramaControl() + gapControl() + popBtn('trama');
+  else if (t === 'fill') html = colorStrip() + tramaControl() + gapControl() + popBtn('trama');
   else if (t === 'smudge') html = `<span class="hint">Étire et fond la peinture du calque actif. Curseurs : taille et force. Un calque noir et blanc passe en couleur.</span>`;
   else if (t === 'shape') {
     html = `<span class="seg" role="group" aria-label="Forme">${SHAPES.map(s => `<button data-shape="${s.id}" class="${ed.shapeKind === s.id ? 'on' : ''}" aria-label="${s.label}" title="${s.label}">${icon(s.icon)}</button>`).join('')}</span>`
       + (ed.shapeKind !== 'line' ? `<label class="check" style="min-height:40px"><input type="checkbox" id="o-filled" ${ed.shapeFilled ? 'checked' : ''}> Plein</label>` : '')
-      + tramaControl() + popBtn('trama') + symBtn() + guideBtn();
+      + colorStrip() + tramaControl() + popBtn('trama') + symBtn() + guideBtn();
   } else if (t === 'mask') {
     html = `<span class="seg" role="group" aria-label="Effet du masque">
         <button data-mask="off" class="${ed.maskMode === 'off' ? 'on' : ''}">Sans effet</button>
@@ -847,8 +847,8 @@ function holdFire(el) {
   if (el.dataset.pal) {
     const hex = el.dataset.pcolor, i = projectColors().indexOf(hex);
     if (!removeProjectColor(hex)) return;
-    const pe = $('#pop', root); if (pe) pe._html = ''; renderPop();
-    toast(`${hex} retiré de la palette.`, { actionLabel: 'Annuler', duration: 6000, onAction: () => { restoreProjectColor(hex, i); const p2 = $('#pop', root); if (p2) p2._html = ''; renderPop(); } });
+    const pe = $('#pop', root); if (pe) pe._html = ''; renderPop(); renderOptbar();
+    toast(`${hex} retiré de la palette.`, { actionLabel: 'Annuler', duration: 6000, onAction: () => { restoreProjectColor(hex, i); const p2 = $('#pop', root); if (p2) p2._html = ''; renderPop(); renderOptbar(); } });
     return;
   }
   if (el.dataset.slot) removeSlotWithUndo(el.dataset.slot);
@@ -877,6 +877,8 @@ function onOptbar(e) {
     renderOptbar(); renderPop(); return;
   }
   if (b.dataset.openfocus) { setFocus(true); return; }
+  if (b.dataset.pcolor) { setColor(b.dataset.pcolor); savePrefs(); updateColorWidget(); if (popId === 'color') { const pe = $('#pop', root); if (pe) pe._html = ''; renderPop(); } return; }
+  if (b.dataset.cw === 'open') { popId = popId === 'color' ? null : 'color'; renderOptbar(); renderPop(); updateColorWidget(); return; }
   if (b.dataset.selmode || b.dataset.selop || b.dataset.selact || b.dataset.seltf) onSelect(b);
   else if (b.dataset.sym) cycleSymmetry();
   else if (b.dataset.guide) cycleGuide();
@@ -1158,6 +1160,11 @@ function updateColorWidget() {
   const p = $('[data-cw="open"]', q), s = $('.cw-sec', q);
   if (p) { p.style.background = ed.color; p.setAttribute('aria-label', `Couleur ${ed.color}, toucher pour la palette`); p.classList.toggle('open', popId === 'color'); p.setAttribute('aria-expanded', popId === 'color'); }
   if (s) s.style.background = ed.color2;
+  const o = $('#optbar', root);
+  if (o) {
+    $$('.cstrip [data-pcolor]', o).forEach(b => b.classList.toggle('on', b.dataset.pcolor === ed.color));
+    const m = $('.cstrip-more', o); if (m) { m.classList.toggle('on', popId === 'color'); m.setAttribute('aria-expanded', popId === 'color'); }
+  }
 }
 // ColorDrop : la couleur principale, tirée hors du widget et lâchée sur le dessin, remplit la zone sous le doigt.
 let cdrag = null, cdragSwallow = false;
@@ -1200,23 +1207,34 @@ function onQuickClick(e) {
   savePrefs(); updateColorWidget(); renderOptbar(); renderPop();
 }
 
+// Bande de pastilles collées (sans espace ni bordure entre elles) : plus de couleurs dans moins de place, sans défilement.
+const cband = (colors, label, { pal = false, cols = 10, cls = '' } = {}) => `<div class="cband ${cls}" role="group" aria-label="${label}" style="--cols:${cols}">${colors.map(c =>
+  `<button class="cswatch ${c === ed.color ? 'on' : ''}" data-pcolor="${c}" ${pal ? 'data-pal="1"' : ''} style="background:${c}" aria-label="${label} : ${c}${pal ? ' (appui long : retirer)' : ''}" title="${c}"></button>`).join('')}</div>`;
+
+// Fenêtre des couleurs, sans défilement : palettes du projet en tête (onglets + bande de 10 colonnes),
+// puis le sélecteur, une bande nuances + harmonies et les couleurs récentes.
 function colorPop() {
-  const list = projectColors(), inPal = list.includes(ed.color);
-  const sw = (c, pal) => `<button class="cswatch ${c === ed.color ? 'on' : ''}" data-pcolor="${c}" ${pal ? 'data-pal="1"' : ''} style="background:${c}" aria-label="Couleur ${c}${pal ? ' (appui long : retirer de la palette)' : ''}" title="${c}"></button>`;
-  return `<div class="cpk">
-      <canvas class="cpk-sv" data-hsv="sv" width="240" height="140" aria-label="Saturation et luminosité"></canvas>
+  const list = projectColors(), inPal = list.includes(ed.color), pals = projectPalettes(), cur = currentPalette();
+  const mix = [...new Set(rgb2hsv(hex2rgb(ed.color)).s > 0.05 ? [...shadesOf(ed.color), ...harmoniesOf(ed.color)] : shadesOf(ed.color))];
+  return `<div class="cpals" role="tablist" aria-label="Palettes du projet">${pals.map(pl => `<button role="tab" class="cpal ${pl.id === cur.id ? 'on' : ''}" data-palid="${pl.id}" aria-selected="${pl.id === cur.id}">${esc(pl.name)}</button>`).join('')}<button class="cpal add" data-act="pal-new" aria-label="Nouvelle palette" title="Nouvelle palette">${icon('plus')}</button>
+      <span class="cpal-acts"><button class="icon-btn icon-only" data-act="pal-rename" title="Renommer la palette" aria-label="Renommer la palette « ${esc(cur.name)} »">${icon('pencil')}</button>${pals.length > 1 ? `<button class="icon-btn icon-only" data-act="pal-del" title="Supprimer la palette" aria-label="Supprimer la palette « ${esc(cur.name)} »">${icon('trash')}</button>` : ''}</span></div>
+    ${list.length ? cband(list, 'Palette ' + esc(cur.name), { pal: true, cls: 'cpalette' }) : '<p class="note">Palette vide : choisis une couleur puis touche +.</p>'}
+    <div class="cpk">
+      <canvas class="cpk-sv" data-hsv="sv" width="240" height="96" aria-label="Saturation et luminosité"></canvas>
       <canvas class="cpk-h" data-hsv="h" width="240" height="18" aria-label="Teinte"></canvas></div>
     <div class="row tight cpk-row">
       <span class="cpk-now" style="background:${ed.color}"></span>
       <input type="text" id="c-hex" class="cpk-hex" value="${ed.color}" maxlength="7" spellcheck="false" autocomplete="off" aria-label="Code de la couleur">
       <button class="icon-btn icon-only" data-act="pick-color" title="Pipette : prendre une couleur du dessin" aria-label="Pipette : prendre une couleur du dessin">${icon('color-picker')}</button>
-      ${inPal ? '' : `<button class="btn small" data-act="color-add" title="Ajouter à la palette du projet">${icon('plus')} Palette</button>`}</div>
-    <div class="clabel">Nuances</div><div class="cshades">${shadesOf(ed.color).map(c => `<button class="cswatch ${c === ed.color ? 'on' : ''}" data-pcolor="${c}" style="background:${c}" aria-label="Nuance ${c}" title="${c}"></button>`).join('')}</div>
-    ${rgb2hsv(hex2rgb(ed.color)).s > 0.05 ? `<div class="clabel">Harmonies <span class="clabel-sub">voisines · triade · complémentaires</span></div><div class="cshades">${harmoniesOf(ed.color).map(c => `<button class="cswatch" data-pcolor="${c}" style="background:${c}" aria-label="Harmonie ${c}" title="${c}"></button>`).join('')}</div>` : ''}
-    <div class="cpals" role="tablist" aria-label="Palettes du projet">${projectPalettes().map(pl => `<button role="tab" class="cpal ${pl.id === currentPalette().id ? 'on' : ''}" data-palid="${pl.id}" aria-selected="${pl.id === currentPalette().id}">${esc(pl.name)}</button>`).join('')}<button class="cpal add" data-act="pal-new" aria-label="Nouvelle palette" title="Nouvelle palette">${icon('plus')}</button></div>
-    <div class="row tight cpal-acts"><button class="btn small" data-act="pal-rename">${icon('pencil')} Renommer</button>${projectPalettes().length > 1 ? `<button class="btn small" data-act="pal-del">${icon('trash')} Supprimer la palette</button>` : ''}</div><div class="cgrid" role="group" aria-label="Couleurs du projet">${list.map(c => sw(c, true)).join('')}<button class="cswatch add" data-act="color-add" aria-label="Ajouter la couleur actuelle à la palette" title="Ajouter la couleur actuelle">${icon('plus')}</button></div>
-    ${ed.recentColors.length ? `<div class="clabel">Récentes</div><div class="cgrid">${ed.recentColors.map(c => sw(c, false)).join('')}</div>` : ''}
-    <small class="note">Appui long sur une couleur de la palette pour la retirer. La couleur s'applique au pinceau, au remplissage et aux formes, dans leur calque.</small>`;
+      <button class="icon-btn icon-only cpk-add" data-act="color-add" ${inPal ? 'disabled' : ''} title="${inPal ? 'Déjà dans la palette' : 'Ajouter à la palette'}" aria-label="Ajouter la couleur actuelle à la palette">${icon('plus')}</button></div>
+    ${cband(mix, 'Nuances et harmonies', { cols: mix.length, cls: 'cmix' })}
+    ${ed.recentColors.length ? cband(ed.recentColors, 'Récentes', { cls: 'crecent' }) : ''}`;
+}
+// Bande des couleurs dans la barre du bas : la palette ouverte du projet, à portée d'un toucher.
+// Le dernier carreau ouvre la fenêtre des couleurs (choisir, ajouter, changer de palette).
+function colorStrip() {
+  const list = projectColors(), open = popId === 'color';
+  return `<span class="cstrip" role="group" aria-label="Palette de couleurs">${cband(list, 'Palette', { pal: true, cols: Math.max(1, Math.ceil(list.length / 2)), cls: 'cstrip-band' })}<button class="cstrip-more ${open ? 'on' : ''}" data-cw="open" data-tip="Couleurs|Ouvre la fenêtre des couleurs : sélecteur, nuances, récentes, palettes du projet (touche C). Appui long sur une pastille de la bande : la retirer de la palette." aria-expanded="${open}" title="Couleurs : choisir, ajouter, palettes (C)" aria-label="Ouvrir les couleurs">${icon('palette')}</button></span>`;
 }
 // Dessin du sélecteur : carré saturation × luminosité, bande des teintes, repères.
 function paintPicker(scope) {
@@ -1722,7 +1740,7 @@ async function onDock(e) {
   const pc = e.target.closest('[data-pcolor]');
   if (pc) { setColor(pc.dataset.pcolor); savePrefs(); updateColorWidget(); renderPop(); return; }
   const pl = e.target.closest('[data-palid]');
-  if (pl) { selectPalette(pl.dataset.palid); renderPop(); return; }
+  if (pl) { selectPalette(pl.dataset.palid); renderPop(); renderOptbar(); return; }
   const lk = e.target.closest('[data-lkind]'), lc = e.target.closest('[data-lcolor]');
   if (lk) { setLayerProp(activeLayer().id, 'kind', lk.dataset.lkind); return; }
   if (lc) { setLayerProp(activeLayer().id, 'color', lc.dataset.lcolor); return; }
@@ -1823,10 +1841,10 @@ async function onDock(e) {
     if (name) { saveBubbleTemplate(name, b); savePrefs(); renderOptbar(); renderPop(); toast('Modèle enregistré.'); }
   }
   else if (a === 'brush-reset') { resetBrush(); storeSlot(); renderDock(); renderOptbar(); renderPop(); }
-  else if (a === 'color-add') { if (addProjectColor(ed.color)) toast('Couleur ajoutée à la palette du projet.', { duration: 1600 }); renderPop(); }
+  else if (a === 'color-add') { if (addProjectColor(ed.color)) toast('Couleur ajoutée à la palette du projet.', { duration: 1600 }); renderPop(); renderOptbar(); }
   else if (a === 'pal-new') {
     const name = await promptModal({ title: 'Nouvelle palette', label: 'Nom', value: 'Palette ' + (projectPalettes().length + 1) });
-    if (name) { addPalette(name.trim() || 'Palette'); if (ed.color) addProjectColor(ed.color); renderPop(); }
+    if (name) { addPalette(name.trim() || 'Palette'); if (ed.color) addProjectColor(ed.color); renderPop(); renderOptbar(); }
   }
   else if (a === 'pal-rename') {
     const pal = currentPalette(), name = await promptModal({ title: 'Renommer la palette', label: 'Nom', value: pal.name });
@@ -1834,7 +1852,7 @@ async function onDock(e) {
   }
   else if (a === 'pal-del') {
     const pal = currentPalette(), gone = removePalette(pal.id);
-    if (gone) { renderPop(); toast(`Palette « ${pal.name} » supprimée.`, { actionLabel: 'Annuler', duration: 6000, onAction: () => { restorePalette(gone); renderPop(); } }); }
+    if (gone) { renderPop(); renderOptbar(); toast(`Palette « ${pal.name} » supprimée.`, { actionLabel: 'Annuler', duration: 6000, onAction: () => { restorePalette(gone); renderPop(); renderOptbar(); } }); }
   }
   else if (a === 'pick-color') { ed.picking = true; popId = null; renderPop(); updateColorWidget(); toast('Touche le dessin pour y prendre une couleur.', { duration: 2200 }); }
   else if (a === 'slot-rename') {

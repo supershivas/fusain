@@ -26,7 +26,7 @@ let inEditor = false;
 function renderCrumb() {
   const c = $('#crumb');
   c.innerHTML = inEditor && ed.project
-    ? `<span class="sep">${icon('chevron-right')}</span><button type="button" id="crumb-btn" aria-label="Menu du projet ${esc(ed.project.title)}">${esc(ed.project.title)}</button>`
+    ? `<button type="button" id="crumb-btn" aria-label="Menu du projet ${esc(ed.project.title)}">${esc(ed.project.title)}</button>`
     : '';
   const b = $('#crumb-btn');
   if (b) b.onclick = projectMenu;
@@ -53,6 +53,7 @@ setOpenProject(id => { location.hash = '#/p/' + id; });
 async function leaveEditor({ save = true } = {}) {
   if (!inEditor) return;
   inEditor = false;
+  document.body.classList.remove('editing');
   setMenus(false);
   unmountEditor();
   await closeEditor({ save });
@@ -77,6 +78,7 @@ async function showEditor(id, { reload = false } = {}) {
     markInstallTipSeen();
     toast('Astuce : installe Fusain sur l\'écran d\'accueil pour masquer la barre de Safari.', { actionLabel: 'Comment ?', duration: 12000, onAction: () => openSettings() });
   }
+  document.body.classList.add('editing');
   setMenus(true);
   renderCrumb();
   document.title = opened.project.title + ' — Fusain';

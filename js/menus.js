@@ -1,4 +1,5 @@
-// Barre de menus de l'en-tête (Fichier, Édition, Image, Calque, Page, Affichage) ; un seul bouton « Menu » sur téléphone.
+// Menu de l'éditeur : un seul bouton (trois points) à droite de l'en-tête, qui déroule toutes les rubriques
+// (Fichier, Édition, Outils, Image, Calque, Page, Affichage). Plus de barre de menus : l'en-tête garde la place.
 import { ed, page, panel, activeLayer, bubble } from './editor.js';
 import { runCommand, TOOLS } from './editor-ui.js';
 import { openSettings } from './settings.js';
@@ -46,7 +47,6 @@ const menus = () => {
 const LOCAL = { home: () => { location.hash = ''; }, settings: () => openSettings() };
 let bar, pop, openIdx = null;   // openIdx : index du menu ouvert, -1 pour le menu unique du téléphone
 
-const mobile = () => window.matchMedia('(max-width: 768px)').matches;
 
 export function initMenus() {
   bar = $('#menubar');
@@ -61,15 +61,13 @@ export function initMenus() {
   });
   document.addEventListener('pointerdown', e => { if (openIdx !== null && !e.target.closest('#menubar') && !e.target.closest('.menu-pop')) close(); }, true);
   window.addEventListener('keydown', e => { if (e.key === 'Escape' && openIdx !== null) { close(); } });
-  window.addEventListener('resize', () => { if (!bar.hidden) { render(); close(); } });
+  window.addEventListener('resize', () => { if (!bar.hidden) close(); });
   setVisible(false);
 }
 
 function render() {
   if (!ed.project) { bar.innerHTML = ''; return; }
-  bar.innerHTML = mobile()
-    ? `<button type="button" class="menu-btn" data-menu="-1" aria-haspopup="menu" aria-expanded="false" aria-label="Menu">${icon('menu-2')}<span>Menu</span></button>`
-    : menus().map(([name], i) => `<button type="button" class="menu-btn" data-menu="${i}" aria-haspopup="menu" aria-expanded="false">${name}</button>`).join('');
+  bar.innerHTML = `<button type="button" class="icon-btn icon-only menu-dots" data-menu="-1" data-tip="Menu|Fichier, édition, outils, image, calque, page, affichage : toutes les commandes du projet." aria-haspopup="menu" aria-expanded="false" aria-label="Menu" title="Menu">${icon('dots')}</button>`;
 }
 
 export function setVisible(on) {
@@ -92,7 +90,7 @@ function show(i) {
   $$btn().forEach(b => { const on = +b.dataset.menu === i; b.setAttribute('aria-expanded', on); b.classList.toggle('on', on); });
   const anchor = bar.querySelector(`[data-menu="${i}"]`), r = anchor.getBoundingClientRect();
   pop.style.top = r.bottom + 4 + 'px';
-  pop.style.left = Math.max(8, Math.min(r.left, window.innerWidth - pop.offsetWidth - 8)) + 'px';
+  pop.style.left = Math.max(8, Math.min(r.right - pop.offsetWidth, window.innerWidth - pop.offsetWidth - 8)) + 'px';
   pop.style.maxHeight = window.innerHeight - r.bottom - 16 + 'px';
 }
 const $$btn = () => [...bar.querySelectorAll('[data-menu]')];

@@ -217,7 +217,10 @@ export function syncSlot() {
   if (list.some(s => s.id === ed.slotId)) applySlot(ed.slotId); else if (list[0]) applySlot(list[0].id);
 }
 // ── Couleurs du projet : une palette partagée par toutes ses pages (créée à la première ouverture) ──
-export const DEFAULT_COLORS = ['#000000', '#FFFFFF', '#F2D3B3', '#D9A57A', '#8D5524', '#C0392B', '#E67E22', '#F4D03F', '#27AE60', '#1ABC9C', '#2E86DE', '#1F3A93', '#8E44AD', '#E84393', '#7F8C8D', '#2C3E50'];
+// 20 couleurs = deux rangées de 10 dans la fenêtre et dans la bande du bas : gris et peaux, puis teintes vives.
+export const DEFAULT_COLORS = [
+  '#000000', '#404040', '#808080', '#C0C0C0', '#FFFFFF', '#F2D3B3', '#D9A57A', '#8D5524', '#5C3A21', '#C8902E',
+  '#C0392B', '#E67E22', '#F4D03F', '#27AE60', '#1ABC9C', '#5DADE2', '#2E86DE', '#1F3A93', '#8E44AD', '#E84393'];
 // Un projet a plusieurs palettes nommées (peaux, décors, nuit…) ; `paletteId` est celle qui est ouverte.
 // Ancien format : une seule liste `colors`, reprise comme première palette.
 export function projectPalettes() {

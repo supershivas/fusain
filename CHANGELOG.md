@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.65.0 — 2026-12-02
+- Éditeur : plus de barre de menus ; une flèche de retour à l'accueil à gauche, toutes les commandes dans le bouton « … » à droite
+- Plus de bande vide en bas de l'écran sur iPad : la barre du bas descend jusqu'au bord
+- Couleurs : la palette du projet est dans la barre du bas (pastilles collées), et la fenêtre des couleurs tient sans défilement ; nouvelle palette de 20 couleurs pour les nouveaux projets
+
 ## 1.64.1 — 2026-12-02
 - Remplir : la zone va jusqu'au bout des coins aigus et entre les hachures, sans bords en escalier ; un contour ouvert ne fuit toujours pas
 
