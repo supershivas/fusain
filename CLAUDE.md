@@ -23,6 +23,7 @@ reprend sur un autre. Plus tard : un jeu où l'on dessine (il passerait alors à
 - Données : cache local IndexedDB (copie de travail) + Supabase (projet existant), tables préfixées `fusain_`.
   Schéma, règles RLS et bucket : `supabase/fusain.sql`, à exécuter une fois à la main.
   - `fusain_projects` : une ligne par projet, `data` = description sans pixels, plus la vignette de l'accueil `data.thumb` (JPEG en data URL, retirée de `meta` à la réception et rangée par `setThumb` ; `syncThumb` complète les projets synchronisés avant, par un PATCH qui ne change pas `updated_at`).
+  - `fusain_scripts` : une ligne par histoire (mode scénario), sans pixels ni lien obligatoire avec un projet.
   - Storage, bucket privé `fusain` : un PNG par calque, `<uid>/<projet>/<calque>.png`.
   - `fusain_library` : une ligne par utilisateur, bibliothèque personnelle (`customBrushes`, `tramaPresets`, `bubbleTemplates`) ; `js/library.js` date chaque élément (`at`) et garde les suppressions (`deleted`, 180 jours), `syncLibrary` (`sync.js`) fusionne élément par élément. Table absente : rien ne casse, les Réglages le signalent.
 - Authentification : lien magique par email (Supabase Auth). L'URL du site doit figurer dans les « Redirect URLs » du projet
@@ -75,6 +76,9 @@ reprend sur un autre. Plus tard : un jeu où l'on dessine (il passerait alors à
 - En-tête dans l'app installée (`apple-mobile-web-app-status-bar-style` = `black-translucent`) : iOS dessine sa barre d'état par-dessus la page ; `.topbar.safe-top` (`style.css`) lui réserve `env(safe-area-inset-top)` en bande noire séparée d'un filet. Ne pas changer la méta : iOS ne la relit qu'en réinstallant l'app sur l'écran d'accueil.
 - Images pour le web (`webModal` / `runWebExport`, `editor-ui.js` ; `WEB_FORMATS`, `frameImage`, `stripPiece`, `stackStrip`, `panelCrop` dans `export.js`) : chaque page rendue à pleine résolution puis réduite ; bande coupée à 15 000 px au plus (canevas de Safari) ; résultat dans `webResult` : « Partager » (`navigator.share`, qui demande un toucher récent) ou télécharger. Choix gardés dans `fusain:web`. Coupure des lignes de bulle (`wrapText`) : « ? ! : ; » restent avec le mot d'avant.
 - Toasts en bas à droite, remontés au-dessus de la barre du bas quand elle est affichée (`#toasts`, `style.css`). Renommer passe toujours par `promptModal` (`ui-core.js`), qui donne le focus **sans délai**, dans le geste : sinon Safari iOS n'ouvre pas le clavier.
+- **Mode scénario** : `js/script-store.js` (document d'une histoire, étapes `STEPS`, texte brut), `js/script-ui.js` (liste et page d'écriture, minuteur), `js/script-bridge.js` (vers les planches), `css/script.css`. Rangé **à part des projets** (clé `scripts` du magasin `kv`, table `fusain_scripts`) : écrire pendant qu'un autre appareil dessine ne crée pas de « copie locale ». Envoi conditionnel (`updated_at` = version connue) ; modifié des deux côtés = copie locale de l'histoire. Adresses `#/scenarios`, `#/s/<id>`, `#/dessins` ; sans adresse, `defaultMode()` (`shell.js`) : tablette → dessin, sinon scénario, ou le choix gardé (`fusain:mode`).
+- Scénario → planches, **un seul sens** : `project.scriptId`, `page.scriptPage`, `panel.scriptCase`, `bubble.line` portent le lien. `updateBoards` ajoute pages et bulles, corrige le texte des bulles liées et les notes, ne retire jamais rien.
+- Une tâche planifiée de Claude lira `fusain_scripts` (`data.step`, `data.next`, `data.sessions`, `data.status`) : prévenir Jérôme avant de renommer ces champs.
 - `js/home.js`, `editor-ui.js`, `menus.js`, `settings.js`, `ui-core.js`, `toast.js`, `main.js` (routage `#/p/<id>`), `app-update.js` (copié du design system).
 
 ## Exceptions aux conventions
@@ -86,6 +90,8 @@ reprend sur un autre. Plus tard : un jeu où l'on dessine (il passerait alors à
 - Les trames personnalisées sont stockées **par projet** (dans `data.tramas`), pas dans une bibliothèque globale.
 
 ## Pièges connus
+
+- Mode scénario : écouter `input`, jamais `change`, sur la page d'écriture. `change` part aussi quand un champ actif est retiré de la page, et réécrivait l'ancien texte dans la version reçue d'un autre appareil.
 
 - Recharger l'éditeur après une synchronisation ou un enregistrement d'un autre onglet : `showEditor(id, { reload: true })` ferme sans enregistrer (`closeEditor({ save: false })`) quand rien n'est en attente ; sinon la copie en mémoire, plus ancienne, réécrase la version reçue.
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.67.0 — 2026-12-16
+- Mode Scénario : tes histoires étape par étape (graine, quatre phrases, personnage, séquencier, vignettes, dialogues, relecture), avec un minuteur de 10 minutes et la question à reprendre la prochaine fois
+- Bascule Scénario / Dessin dans l'en-tête ; l'iPad s'ouvre sur le dessin, l'ordinateur et le téléphone sur le scénario, et chaque appareil retient ton choix
+- Passer au dessin : les planches se créent à partir du scénario, puis reçoivent les pages, notes et bulles ajoutées ensuite, sans rien retirer du dessin
+
 ## 1.66.0 — 2026-12-02
 - Barre d'outils allégée : pinceau, gomme, remplir, sélection, bulles ; estompe, formes, masque et déplacer la vue passent au clavier et au menu « … » de la planche
 - Pinceau : un trait tenu immobile à la fin se redresse en ligne droite (ou en ellipse s'il se referme)

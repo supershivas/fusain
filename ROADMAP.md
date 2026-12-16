@@ -1,6 +1,6 @@
 # Feuille de route — Fusain
 
-Dernière mise à jour : 2026-11-24 (v1.63.1).
+Dernière mise à jour : 2026-12-16 (v1.67.0).
 
 ## Fait (v1.29.0 → v1.63.1, 22-24 novembre 2026)
 
@@ -125,6 +125,11 @@ Dernière mise à jour : 2026-11-24 (v1.63.1).
 - [x] CMJN visé PDF/X-1a (v1.56) : intention de sortie FOGRA39 (condition enregistrée, sans profil ICC joint), TrimBox sur chaque feuille, identifiant, Trapped
 
 ## Reste à faire
+
+### Mode scénario (v1.67)
+- [ ] iPad : ouverture sur le dessin, bascule vers l'histoire, saisie au clavier et au stylet (Scribble)
+- [ ] Afficher l'exercice du jour de la tâche planifiée dans Fusain
+- [ ] Faire remonter dans le scénario les bulles corrigées dans le dessin (compliqué : seulement si le besoin se confirme)
 
 ### À vérifier sur iPad
 - [ ] Fond perdu au stylet : dessiner depuis la marge grise sur la couverture

@@ -57,3 +57,13 @@ export function installGuards() {
     last = now;
   }, { passive: false });
 }
+
+// Mode à l'ouverture : le dessin sur tablette tactile, le scénario ailleurs (ordinateur, téléphone) ; un choix fait
+// avec la bascule de l'en-tête est retenu par l'appareil.
+const isTablet = () => /iPad/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+  || (window.matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) >= 700);
+export function defaultMode() {
+  try { const m = localStorage.getItem('fusain:mode'); if (m === 'dessin' || m === 'scenario') return m; } catch { /* préférence locale */ }
+  return isTablet() ? 'dessin' : 'scenario';
+}
+export const setMode = m => { try { localStorage.setItem('fusain:mode', m); } catch { /* */ } };

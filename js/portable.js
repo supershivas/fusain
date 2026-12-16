@@ -3,6 +3,7 @@ import { listRecords, getLayerRec, putImportedProject, getRecord } from './store
 import { uid, newProject, newPanel, newBubble, FORMATS, pageSize, layoutRects, mmToPx, autoLayout, LAYOUTS } from './model.js';
 import { autoSize, props, wrapForWidth } from './bubbles.js';
 import { loadFont } from './fonts.js';
+import { listScripts, importScripts } from './script-store.js';
 
 const toDataURL = buf => new Promise((res, rej) => {
   const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej;
@@ -10,8 +11,8 @@ const toDataURL = buf => new Promise((res, rej) => {
 });
 const fromDataURL = async url => (await fetch(url)).arrayBuffer();
 
-// Format des sauvegardes JSON. 1 : champ `schema` seul ; 2 : `schemaVersion`, projets numérotés (PROJECT_SCHEMA).
-export const EXPORT_SCHEMA = 2;
+// Format des sauvegardes JSON. 1 : champ `schema` seul ; 2 : `schemaVersion`, projets numérotés (PROJECT_SCHEMA) ; 3 : scénarios (`scripts`).
+export const EXPORT_SCHEMA = 3;
 const header = () => ({ format: 'fusain-export', schemaVersion: EXPORT_SCHEMA, schema: EXPORT_SCHEMA, exportedAt: new Date().toISOString() });
 
 async function exportRecord(rec) {
@@ -26,7 +27,7 @@ async function exportRecord(rec) {
 
 export async function exportAll() {
   const records = await listRecords();
-  return { ...header(), projects: await Promise.all(records.map(exportRecord)) };
+  return { ...header(), projects: await Promise.all(records.map(exportRecord)), scripts: (await listScripts()).map(r => r.doc) };
 }
 
 export async function exportProject(id) {
@@ -51,7 +52,7 @@ export async function importBackup(json) {
     await putImportedProject(meta, pngs, { dirty: true, base: 0 });
     n++;
   }
-  return n;
+  return n + await importScripts(json.scripts);
 }
 
 // ───────────────────────── Découpage JSON ─────────────────────────

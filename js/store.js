@@ -36,6 +36,12 @@ const wrap = req => new Promise((res, rej) => { req.onsuccess = () => res(req.re
 export const kvGet = key => tx('kv', 'readonly', s => wrap(s.get(key)));
 export const kvSet = (key, value) => tx('kv', 'readwrite', s => wrap(s.put(value, key)));
 
+// Lecture-modification-écriture d'une clé en une transaction ; `mutate` renvoie undefined pour ne rien écrire.
+export const kvUpdate = (key, mutate) => tx('kv', 'readwrite', async s => {
+  const next = mutate(await wrap(s.get(key)));
+  if (next !== undefined) await wrap(s.put(next, key));
+});
+
 export const listRecords = () => tx('projects', 'readonly', s => wrap(s.getAll()));
 export const getRecord = id => tx('projects', 'readonly', s => wrap(s.get(id)));
 export const putRecord = rec => tx('projects', 'readwrite', s => wrap(s.put(rec)));

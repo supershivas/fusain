@@ -4,6 +4,7 @@
 // dans ce navigateur (jamais dans le dépôt).
 import { listRecords, putRecord, updateRecord, getLayerRec, putLayerRec, deleteProjectHard, newRev, getThumb, setThumb } from './store.js';
 import { projectFromMeta, allLayers } from './model.js';
+import { listScripts, updateScript, normalizeScript } from './script-store.js';
 
 const CFG = 'fusain:supabase', SES = 'fusain:session', BUCKET = 'fusain';
 
@@ -155,6 +156,75 @@ async function syncLibrary() {
   }), 'Envoi de la bibliothèque');
 }
 
+// ───────────────────────── Scénarios (table fusain_scripts) ─────────────────────────
+// Une ligne par histoire. Un envoi ne remplace que la version qu'on connaissait (`updated_at` = base) : si un autre
+// appareil est passé entre-temps, rien n'est écrit et le passage suivant tranche.
+
+let scriptsMissing = false;
+export const scriptsTableMissing = () => scriptsMissing;
+const ROW = { 'Content-Type': 'application/json' };
+const remoteScript = id => window.dispatchEvent(new CustomEvent('fusain:script-remote', { detail: { id } }));
+
+async function pushScript(rec, row) {
+  const body = { title: rec.doc.title, data: rec.doc, deleted: !!rec.doc.deleted, updated_at: new Date(rec.updatedAt).toISOString() };
+  if (row) {
+    const res = await check(await api(`/rest/v1/fusain_scripts?id=eq.${rec.id}&updated_at=eq.${encodeURIComponent(row.updated_at)}&select=id`, {
+      method: 'PATCH', headers: { ...ROW, Prefer: 'return=representation' }, body: JSON.stringify(body) }), 'Envoi du scénario');
+    if (!(await res.json()).length) { again = true; return; }
+  } else {
+    const res = await api('/rest/v1/fusain_scripts', { method: 'POST', headers: { ...ROW, Prefer: 'return=minimal' }, body: JSON.stringify({ id: rec.id, ...body }) });
+    if (res.status === 409) { again = true; return; }
+    await check(res, 'Envoi du scénario');
+  }
+  await updateScript(rec.id, cur => cur && ({ ...cur, base: rec.updatedAt, dirty: cur.updatedAt !== rec.updatedAt }));
+}
+
+// `rec` : l'état local lu avant l'appel ; s'il a bougé depuis (frappe en cours), on ne l'écrase pas.
+async function pullScript(rec, row) {
+  const doc = normalizeScript(row.data), ms = Date.parse(row.updated_at);
+  let done = false;
+  await updateScript(row.id, cur => {
+    if (cur && (!rec || cur.updatedAt !== rec.updatedAt)) return null;
+    done = true;
+    return { id: row.id, doc, updatedAt: ms, dirty: false, base: ms };
+  });
+  if (done) remoteScript(row.id);
+}
+
+async function syncScripts() {
+  const res = await api('/rest/v1/fusain_scripts?select=id,data,updated_at');
+  if (res.status === 404 || res.status === 400) { scriptsMissing = true; return; }
+  const rows = await (await check(res, 'Lecture des scénarios')).json(), byId = new Map(rows.map(r => [r.id, r]));
+  scriptsMissing = false;
+  const locals = await listScripts(), have = new Set(locals.map(r => r.id));
+  for (const row of rows) if (!have.has(row.id)) await pullScript(null, row);
+  for (const rec of locals) {
+    const row = byId.get(rec.id);
+    if (!row) {
+      if (rec.base > 0 && !rec.dirty) { await updateScript(rec.id, cur => (cur && cur.dirty ? null : false)); remoteScript(rec.id); }
+      else await pushScript(rec, null);
+      continue;
+    }
+    const moved = Date.parse(row.updated_at) !== rec.base;
+    if (!rec.dirty) { if (moved) await pullScript(rec, row); continue; }
+    if (moved && JSON.stringify(normalizeScript(row.data)) !== JSON.stringify(normalizeScript(rec.doc))) {
+      // modifié des deux côtés : notre version devient une copie, puis on prend celle du serveur
+      const id = crypto.randomUUID(), now = Date.now();
+      await updateScript(id, () => ({ id, doc: { ...rec.doc, id, title: rec.doc.title + ' (copie locale)', updatedAt: now }, updatedAt: now, dirty: true, base: 0 }));
+      await pullScript(rec, row);
+      window.dispatchEvent(new CustomEvent('fusain:conflict', { detail: { id: rec.id, copyId: id } }));
+      again = true;
+    } else await pushScript(rec, row);
+  }
+}
+
+// Corbeille vidée : la ligne distante d'abord, sinon l'histoire reviendrait au passage suivant.
+export async function deleteRemoteScript(id) {
+  if (!signedIn()) return;
+  const res = await api('/rest/v1/fusain_scripts?id=eq.' + id, { method: 'DELETE' });
+  if (res.status !== 404) await check(res, 'Suppression du scénario');
+}
+
 // ───────────────────────── Projets distants ─────────────────────────
 
 const objPath = (pid, lid) => `${userId()}/${pid}/${lid}.png`;
@@ -275,6 +345,7 @@ export async function syncAll() {
   running = true;
   try {
     setStatus('syncing');
+    await syncScripts();   // en premier : quelques lignes de texte, sans attendre les images
     const rows = await listRemote(), byId = new Map(rows.map(r => [r.id, r]));
     const locals = await listRecords(), localIds = new Set(locals.map(r => r.id));
     for (const row of rows) if (!localIds.has(row.id)) await pull(null, row);

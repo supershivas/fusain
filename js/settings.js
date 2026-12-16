@@ -94,7 +94,7 @@ export async function openSettings({ onImported } = {}) {
   const renderStatus = () => {
     const st = sync.getStatus();
     const when = st.status === 'idle' && st.lastSync ? ` · ${agoText(st.lastSync)}` : '';
-    $('#s-status', box).innerHTML = `${st.status === 'off' ? '' : `<span class="sync-dot ${syncDotClass(st)}" style="position:static;display:inline-block;border-color:var(--card-bg)"></span>`} ${esc(STATUS_TEXT[st.status] || '')}${when}${st.lastError ? `<br><small style="color:var(--accent)">${esc(st.lastError)}</small>` : ''}${sync.libraryTableMissing() ? '<br><small class="note">Table <code>fusain_library</code> absente : exécute <code>supabase/fusain.sql</code> pour partager la bibliothèque.</small>' : ''}`;
+    $('#s-status', box).innerHTML = `${st.status === 'off' ? '' : `<span class="sync-dot ${syncDotClass(st)}" style="position:static;display:inline-block;border-color:var(--card-bg)"></span>`} ${esc(STATUS_TEXT[st.status] || '')}${when}${st.lastError ? `<br><small style="color:var(--accent)">${esc(st.lastError)}</small>` : ''}${sync.scriptsTableMissing() ? '<br><small class="note">Table <code>fusain_scripts</code> absente : exécute <code>supabase/fusain.sql</code> pour synchroniser les scénarios.</small>' : ''}${sync.libraryTableMissing() ? '<br><small class="note">Table <code>fusain_library</code> absente : exécute <code>supabase/fusain.sql</code> pour partager la bibliothèque.</small>' : ''}`;
     renderAuth();
   };
   function renderAuth() {

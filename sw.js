@@ -1,7 +1,7 @@
 // Service worker : l'app reste utilisable hors ligne. Réseau d'abord pour tout ce qui est à nous
 // (une mise à jour est vue tout de suite), cache en secours ; les polices et icônes externes sont gardées en cache.
 const CACHE = 'fusain-shell';
-const SHELL = ['./', 'index.html', 'labo.html', 'css/style.css', 'css/mobile.css', 'version.json', 'CHANGELOG.md', 'favicon.svg', 'manifest.webmanifest'];
+const SHELL = ['./', 'index.html', 'labo.html', 'css/style.css', 'css/mobile.css', 'css/script.css', 'version.json', 'CHANGELOG.md', 'favicon.svg', 'manifest.webmanifest'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).catch(() => {}));

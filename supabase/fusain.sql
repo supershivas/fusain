@@ -52,6 +52,33 @@ drop policy if exists "fusain_library : suppression par le propriétaire" on pub
 create policy "fusain_library : suppression par le propriétaire" on public.fusain_library
   for delete to authenticated using (owner = auth.uid());
 
+-- Scénarios : une ligne par histoire, sans lien obligatoire avec un dessin. Ajoutée en v1.67.0 : bloc ré-exécutable sans erreur.
+create table if not exists public.fusain_scripts (
+  id         uuid primary key,
+  owner      uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  title      text not null default '',
+  data       jsonb not null,                       -- l'histoire (js/script-store.js), avec son schemaVersion
+  deleted    boolean not null default false,       -- corbeille
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists fusain_scripts_owner_idx on public.fusain_scripts (owner, updated_at desc);
+
+alter table public.fusain_scripts enable row level security;
+
+drop policy if exists "fusain_scripts : lecture par le propriétaire" on public.fusain_scripts;
+create policy "fusain_scripts : lecture par le propriétaire" on public.fusain_scripts
+  for select to authenticated using (owner = (select auth.uid()));
+drop policy if exists "fusain_scripts : ajout par le propriétaire" on public.fusain_scripts;
+create policy "fusain_scripts : ajout par le propriétaire" on public.fusain_scripts
+  for insert to authenticated with check (owner = (select auth.uid()));
+drop policy if exists "fusain_scripts : mise à jour par le propriétaire" on public.fusain_scripts;
+create policy "fusain_scripts : mise à jour par le propriétaire" on public.fusain_scripts
+  for update to authenticated using (owner = (select auth.uid())) with check (owner = (select auth.uid()));
+drop policy if exists "fusain_scripts : suppression par le propriétaire" on public.fusain_scripts;
+create policy "fusain_scripts : suppression par le propriétaire" on public.fusain_scripts
+  for delete to authenticated using (owner = (select auth.uid()));
+
 -- Les calques sont des images PNG dans le bucket privé « fusain » : <uid>/<projet>/<calque>.png
 insert into storage.buckets (id, name, public) values ('fusain', 'fusain', false)
   on conflict (id) do nothing;
