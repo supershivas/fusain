@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.68.0 — 2026-12-16
+- Le mode Scénario devient un outil d'écriture libre : synopsis et notes, fiches de plusieurs personnages, scénario par pages, cases et dialogues ; plus d'étapes ni de minuteur, tes textes sont conservés
+- Vue d'ensemble : les pages en vis-à-vis, à déplacer à la poignée, avec leur scène, leurs personnages et les renvois d'une page à l'autre
+- Chaque fiche de personnage montre les pages où il apparaît ; changer son nom corrige aussi ses répliques
+
 ## 1.67.0 — 2026-12-16
 - Mode Scénario : tes histoires étape par étape (graine, quatre phrases, personnage, séquencier, vignettes, dialogues, relecture), avec un minuteur de 10 minutes et la question à reprendre la prochaine fois
 - Bascule Scénario / Dessin dans l'en-tête ; l'iPad s'ouvre sur le dessin, l'ordinateur et le téléphone sur le scénario, et chaque appareil retient ton choix

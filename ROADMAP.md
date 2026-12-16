@@ -1,6 +1,6 @@
 # Feuille de route — Fusain
 
-Dernière mise à jour : 2026-12-16 (v1.67.0).
+Dernière mise à jour : 2026-12-16 (v1.68.0).
 
 ## Fait (v1.29.0 → v1.63.1, 22-24 novembre 2026)
 
@@ -126,7 +126,8 @@ Dernière mise à jour : 2026-12-16 (v1.67.0).
 
 ## Reste à faire
 
-### Mode scénario (v1.67)
+### Mode scénario (v1.67, v1.68)
+- [x] Outil d'écriture libre à la place des sept étapes : synopsis, personnages, vue d'ensemble, scènes, renvois (v1.68)
 - [ ] iPad : ouverture sur le dessin, bascule vers l'histoire, saisie au clavier et au stylet (Scribble)
 - [ ] Afficher l'exercice du jour de la tâche planifiée dans Fusain
 - [ ] Faire remonter dans le scénario les bulles corrigées dans le dessin (compliqué : seulement si le besoin se confirme)
