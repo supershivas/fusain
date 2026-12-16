@@ -2,9 +2,9 @@
 // (description du projet), bucket Storage `fusain` (un PNG par calque). Aucune bibliothèque :
 // des appels `fetch` vers l'API REST. L'URL et la clé anon sont saisies dans les Réglages et gardées
 // dans ce navigateur (jamais dans le dépôt).
-import { listRecords, putRecord, updateRecord, getLayerRec, putLayerRec, deleteProjectHard, newRev, getThumb, setThumb } from './store.js';
+import { listRecords, putRecord, updateRecord, getLayerRec, putLayerRec, deleteProjectHard, newRev, getThumb, setThumb, layerIds, delLayerRec } from './store.js';
 import { projectFromMeta, allLayers } from './model.js';
-import { listScripts, updateScript, normalizeScript } from './script-store.js';
+import { listScripts, updateScript, normalizeScript, imagesOf, IMAGE_BOX } from './script-store.js';
 
 const CFG = 'fusain:supabase', SES = 'fusain:session', BUCKET = 'fusain';
 
@@ -225,6 +225,37 @@ export async function deleteRemoteScript(id) {
   if (res.status !== 404) await check(res, 'Suppression du scénario');
 }
 
+// Images de la bible : `<uid>/bible/<image>.jpg`. Elles ne changent jamais, on envoie donc ce qui ne l'a pas été et on
+// télécharge ce qui manque. Une image que plus aucune histoire ne cite est effacée après 30 jours (annuler reste possible).
+const IMAGE_KEEP = 30 * 86400000;
+const imgPath = id => `${userId()}/${IMAGE_BOX}/${id}.jpg`;
+async function syncImages() {
+  const used = new Set((await listScripts()).flatMap(r => imagesOf(normalizeScript(r.doc)).map(i => i.id))), have = new Set(await layerIds(IMAGE_BOX));
+  let got = 0;
+  await pool([...used], 3, async id => {
+    const rec = have.has(id) ? await getLayerRec(IMAGE_BOX, id) : null;
+    if (rec) {
+      if (!rec.pushed) await check(await api(`/storage/v1/object/${BUCKET}/${imgPath(id)}`, { method: 'POST', headers: { 'Content-Type': 'image/jpeg', 'x-upsert': 'true' }, body: new Blob([rec.jpg], { type: 'image/jpeg' }) }), 'Envoi d\'une image');
+      if (!rec.pushed || rec.lost) await putLayerRec(IMAGE_BOX, id, { jpg: rec.jpg, pushed: true });
+      return;
+    }
+    const res = await api(`/storage/v1/object/authenticated/${BUCKET}/${imgPath(id)}`);
+    if (res.status === 404 || res.status === 400) return;   // l'autre appareil ne l'a pas encore envoyée
+    await putLayerRec(IMAGE_BOX, id, { jpg: await (await check(res, 'Téléchargement d\'une image')).arrayBuffer(), pushed: true });
+    got++;
+  });
+  for (const id of have) if (!used.has(id)) {
+    const rec = await getLayerRec(IMAGE_BOX, id);
+    if (!rec) continue;
+    if (!rec.lost) await putLayerRec(IMAGE_BOX, id, { ...rec, lost: Date.now() });
+    else if (Date.now() - rec.lost > IMAGE_KEEP) {
+      if (rec.pushed) await check(await api(`/storage/v1/object/${BUCKET}`, { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prefixes: [imgPath(id)] }) }), 'Suppression d\'une image');
+      await delLayerRec(IMAGE_BOX, id);
+    }
+  }
+  if (got) window.dispatchEvent(new CustomEvent('fusain:script-images'));
+}
+
 // ───────────────────────── Projets distants ─────────────────────────
 
 const objPath = (pid, lid) => `${userId()}/${pid}/${lid}.png`;
@@ -350,6 +381,7 @@ export async function syncAll() {
     const locals = await listRecords(), localIds = new Set(locals.map(r => r.id));
     for (const row of rows) if (!localIds.has(row.id)) await pull(null, row);
     for (const rec of locals) await syncOne(rec, byId.get(rec.id));
+    await syncImages();
     await syncLibrary();
     setStatus('idle');
   } catch (e) {

@@ -1,18 +1,18 @@
 // Export et import JSON (secours : tous les projets, calques en PNG), et import d'un découpage généré hors de l'app.
-import { listRecords, getLayerRec, putImportedProject, getRecord } from './store.js';
+import { listRecords, getLayerRec, putLayerRec, putImportedProject, getRecord } from './store.js';
 import { uid, newProject, newPanel, newBubble, FORMATS, pageSize, layoutRects, mmToPx, autoLayout, LAYOUTS } from './model.js';
 import { autoSize, props, wrapForWidth } from './bubbles.js';
 import { loadFont } from './fonts.js';
-import { listScripts, importScripts } from './script-store.js';
+import { listScripts, importScripts, normalizeScript, imagesOf, IMAGE_BOX } from './script-store.js';
 
-const toDataURL = buf => new Promise((res, rej) => {
+const toDataURL = (buf, type = 'image/png') => new Promise((res, rej) => {
   const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej;
-  r.readAsDataURL(new Blob([buf], { type: 'image/png' }));
+  r.readAsDataURL(new Blob([buf], { type }));
 });
 const fromDataURL = async url => (await fetch(url)).arrayBuffer();
 
-// Format des sauvegardes JSON. 1 : champ `schema` seul ; 2 : `schemaVersion`, projets numérotés (PROJECT_SCHEMA) ; 3 : scénarios (`scripts`).
-export const EXPORT_SCHEMA = 3;
+// Format des sauvegardes JSON. 1 : champ `schema` seul ; 2 : `schemaVersion`, projets numérotés (PROJECT_SCHEMA) ; 3 : scénarios (`scripts`) ; 4 : images de leur bible (`images`).
+export const EXPORT_SCHEMA = 4;
 const header = () => ({ format: 'fusain-export', schemaVersion: EXPORT_SCHEMA, schema: EXPORT_SCHEMA, exportedAt: new Date().toISOString() });
 
 async function exportRecord(rec) {
@@ -26,8 +26,12 @@ async function exportRecord(rec) {
 }
 
 export async function exportAll() {
-  const records = await listRecords();
-  return { ...header(), projects: await Promise.all(records.map(exportRecord)), scripts: (await listScripts()).map(r => r.doc) };
+  const records = await listRecords(), scripts = (await listScripts()).map(r => r.doc), images = {};
+  for (const { id } of scripts.flatMap(d => imagesOf(normalizeScript(d)))) {
+    const rec = await getLayerRec(IMAGE_BOX, id);
+    if (rec) images[id] = await toDataURL(rec.jpg, 'image/jpeg');
+  }
+  return { ...header(), projects: await Promise.all(records.map(exportRecord)), scripts, images };
 }
 
 export async function exportProject(id) {
@@ -51,6 +55,9 @@ export async function importBackup(json) {
     for (const [lid, url] of Object.entries(item.layers || {})) pngs[lid] = await fromDataURL(url);
     await putImportedProject(meta, pngs, { dirty: true, base: 0 });
     n++;
+  }
+  for (const [id, url] of Object.entries(json.images || {})) {
+    if (!await getLayerRec(IMAGE_BOX, id)) await putLayerRec(IMAGE_BOX, id, { jpg: await fromDataURL(url), pushed: false });
   }
   return n + await importScripts(json.scripts);
 }

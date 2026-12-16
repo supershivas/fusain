@@ -54,6 +54,9 @@ export const updateRecord = (id, mutate) => tx('projects', 'readwrite', async s 
 });
 export const getThumb = id => kvGet('thumb:' + id);
 export const getLayerRec = (pid, lid) => tx('layers', 'readonly', s => wrap(s.get(pid + '/' + lid)));
+export const delLayerRec = (pid, lid) => tx('layers', 'readwrite', s => wrap(s.delete(pid + '/' + lid)));
+// Identifiants rangés sous un même préfixe (ex. les images de la bible).
+export const layerIds = async pid => (await tx('layers', 'readonly', s => wrap(s.getAllKeys(IDBKeyRange.bound(pid + '/', pid + '/\uffff'))))).map(k => k.slice(pid.length + 1));
 export const putLayerRec = (pid, lid, rec) => tx('layers', 'readwrite', s => wrap(s.put(rec, pid + '/' + lid)));
 
 export async function deleteProjectHard(project) {

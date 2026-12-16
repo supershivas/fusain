@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.69.0 — 2026-12-16
+- Scénario : un onglet Bible réunit personnages, relations, lieux, objets et motifs, et la chronologie des faits, reliés aux pages
+- Images dans les fiches de la bible (croquis, photos de repérage), avec légende, synchronisées entre tes appareils et comprises dans la sauvegarde
+- Une scène peut se passer dans un lieu de la bible ; la vue d'ensemble met en avant les pages d'un personnage, d'un lieu ou d'un objet
+
 ## 1.68.0 — 2026-12-16
 - Le mode Scénario devient un outil d'écriture libre : synopsis et notes, fiches de plusieurs personnages, scénario par pages, cases et dialogues ; plus d'étapes ni de minuteur, tes textes sont conservés
 - Vue d'ensemble : les pages en vis-à-vis, à déplacer à la poignée, avec leur scène, leurs personnages et les renvois d'une page à l'autre

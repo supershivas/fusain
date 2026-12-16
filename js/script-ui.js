@@ -1,15 +1,15 @@
-// Mode scénario : liste des histoires et outil d'écriture (synopsis, personnages, vue d'ensemble, scénario paginé).
-import { STATUS, MAX_CASES, newScript, newCase, newLine, newScriptPage, newPerso, newScene, newRenvoi, normalizeScript, listScripts, getScript, updateScript, saveScript, scriptText, castOf, sceneOf, sceneName, renvoisOf, movePage } from './script-store.js';
+// Mode scénario : liste des histoires et outil d'écriture (synopsis, bible, vue d'ensemble, scénario paginé).
+import { STATUS, MAX_CASES, newScript, newCase, newLine, newScriptPage, newPerso, newLieu, newObjet, newRelation, newFait, newScene, newRenvoi, normalizeScript, listScripts, getScript, updateScript, saveScript, scriptText, castOf, onPage, sceneOf, sceneName, IMAGE_BOX, renvoisOf, movePage } from './script-store.js';
 import { linkedProject, createBoards, updateBoards, DEFAULT_CASES } from './script-bridge.js';
-import { FORMATS } from './model.js';
-import { getThumb } from './store.js';
+import { FORMATS, uid } from './model.js';
+import { getThumb, getLayerRec, putLayerRec } from './store.js';
 import { openModal, confirmModal, promptModal, esc, icon, $, $$, formatDate } from './ui-core.js';
 import { syncSoon, signedIn, deleteRemoteScript } from './sync.js';
 import { toast } from './toast.js';
 
-const TABS = [['synopsis', 'Synopsis', 'file-text'], ['personnages', 'Personnages', 'users'], ['ensemble', 'Vue d\'ensemble', 'layout-grid'], ['scenario', 'Scénario', 'script']];
-let box = null, doc = null, tab = 'synopsis', board = null, saveTimer = null, pending = false;
-let focusCast = '';    // personnage mis en avant dans la vue d'ensemble
+const TABS = [['synopsis', 'Synopsis', 'file-text'], ['bible', 'Bible', 'books'], ['ensemble', 'Vue d\'ensemble', 'layout-grid'], ['scenario', 'Scénario', 'script']];
+let box = null, doc = null, tab = 'synopsis', rub = 'personnages', board = null, saveTimer = null, pending = false;
+let focusCast = '';    // fiche mise en avant dans la vue d'ensemble
 let renamed = null;    // répliques du personnage dont on modifie le nom
 
 const plural = (n, s, p = s + 's') => `${n} ${n > 1 ? p : s}`;
@@ -112,7 +112,7 @@ export async function mountScript(root, id) {
   if (!rec || rec.doc.deleted) return false;
   const again = box === null && mountScript.last === id, top = again ? mountScript.top || 0 : 0;
   doc = normalizeScript(JSON.parse(JSON.stringify(rec.doc)));
-  if (!again) { tab = doc.pages.length ? 'scenario' : 'synopsis'; focusCast = ''; }
+  if (!again) { tab = doc.pages.length ? 'scenario' : 'synopsis'; focusCast = ''; rub = 'personnages'; }
   mountScript.last = id;
   board = await linkedProject(doc);
   root.onclick = null;
@@ -175,8 +175,7 @@ const PLANS = ['Plan d\'ensemble', 'Plan large', 'Plan moyen', 'Plan rapproché'
 
 const BODY = {
   synopsis: () => `<div class="sc-text">${area('synopsis', 'Synopsis', 'L\'histoire racontée en quelques lignes, fin comprise.', 8)}${area('notes', 'Notes', 'Idées, images, questions, documentation, ce qui reste à décider.', 6)}</div>`,
-  personnages: () => `${doc.personnages.length ? `<div class="sc-people">${doc.personnages.map(persoCard).join('')}</div>` : `<div class="empty">${icon('users')}<p>Aucun personnage pour l'instant.</p></div>`}
-    <div class="row sc-add"><button class="btn" type="button" data-do="perso-add">${icon('plus')} Personnage</button></div>`,
+  bible: () => `<div class="sc-chips sc-rubs" role="group" aria-label="Rubriques de la bible">${RUBS.map(([id, name, ic]) => `<button class="sc-chip${id === rub ? ' on' : ''}" type="button" data-rub="${id}" aria-pressed="${id === rub}">${icon(ic)} ${name}${doc[id].length ? ` <small>${doc[id].length}</small>` : ''}</button>`).join('')}</div>${RUBRIC[rub]()}`,
   ensemble: () => doc.pages.length ? overview() : noPage(),
   scenario: () => doc.pages.length ? `<div class="sc-cols"><section class="sc-script">${doc.pages.map(pageBlock).join('')}
       <div class="row sc-add"><button class="btn" type="button" data-do="page-add">${icon('plus')} Page</button></div>${boardBlock()}</section>
@@ -188,16 +187,135 @@ function renderBody() {
   $('#sc-body', box).innerHTML = BODY[tab]();
   $('#sc-names', box).innerHTML = doc.personnages.filter(c => c.nom.trim()).map(c => `<option value="${esc(c.nom.trim())}">`).join('');
   $$('textarea', box).forEach(grow);
-  showThumb();
+  showThumb(); showImages();
 }
 
-// ── Personnages ──
+// ── Bible ──
 
-function persoCard(c, i) {
-  const on = doc.pages.flatMap((p, n) => (castOf(p, [c]).length ? [n] : []));
-  return `<section class="sc-card"><div class="sc-card-head"><input type="text" data-f="personnages.${i}.nom" data-name="${i}" value="${esc(c.nom)}" placeholder="Nom" aria-label="Nom du personnage">${iconBtn('perso-del', 'trash', `Supprimer ${c.nom || 'ce personnage'}`, i)}</div>
-    ${line(`personnages.${i}.role`, 'Rôle dans l\'histoire')}${area(`personnages.${i}.objectif`, 'Ce qu\'il ou elle veut', '', 1)}${area(`personnages.${i}.obstacle`, 'Ce qui l\'en empêche', '', 1)}${area(`personnages.${i}.notes`, 'Notes', 'Allure, manies, façon de parler, passé.', 2)}
-    <div class="sc-chips"><span class="sc-sub">${on.length ? 'Pages' : 'N\'apparaît sur aucune page : son nom doit y être écrit.'}</span>${on.map(n => jump(n, n + 1)).join('')}</div></section>`;
+const RUBS = [['personnages', 'Personnages', 'users'], ['relations', 'Relations', 'arrows-left-right'], ['lieux', 'Lieux', 'map-pin'], ['objets', 'Objets et motifs', 'key'], ['chronologie', 'Chronologie', 'timeline-event']];
+// Fiches : champs [clé, libellé, invite, lignes] ; 0 ligne = champ d'une ligne.
+const FICHES = {
+  personnages: { make: newPerso, add: 'Personnage', none: 'Aucun personnage pour l\'instant.', one: 'ce personnage', nom: 'Nom du personnage', fields: [['role', 'Rôle dans l\'histoire', '', 0], ['objectif', 'Ce qu\'il ou elle veut', '', 1], ['obstacle', 'Ce qui l\'en empêche', '', 1], ['notes', 'Notes', 'Allure, manies, façon de parler, passé.', 2]] },
+  lieux: { make: newLieu, add: 'Lieu', none: 'Aucun lieu pour l\'instant.', one: 'ce lieu', nom: 'Nom du lieu', fields: [['description', 'Description', 'Où l\'on est, ce qu\'on y fait.', 2], ['ambiance', 'Ambiance, lumière', 'Heure, météo, bruits, odeurs.', 1], ['details', 'Détails à dessiner', 'Ce qui fait qu\'on reconnaît l\'endroit d\'une case à l\'autre.', 2]] },
+  objets: { make: newObjet, add: 'Objet ou motif', none: 'Aucun objet ni motif pour l\'instant.', one: 'cet objet', nom: 'Nom de l\'objet ou du motif', fields: [['description', 'Description', 'Un objet, un geste, une couleur, une phrase qui revient.', 2], ['sens', 'Ce que ça raconte', 'Ce qui change chaque fois qu\'on le revoit.', 2]] },
+};
+const addRow = (kind, name) => `<div class="row sc-add"><button class="btn" type="button" data-do="add" data-k="${kind}">${icon('plus')} ${name}</button></div>`;
+const none = (ic, text) => `<div class="empty">${icon(ic)}<p>${text}</p></div>`;
+const ficheList = kind => {
+  const f = FICHES[kind], ic = RUBS.find(r => r[0] === kind)[2];
+  return (doc[kind].length ? `<div class="sc-people">${doc[kind].map((c, i) => ficheCard(kind, c, i)).join('')}</div>` : none(ic, f.none)) + addRow(kind, f.add);
+};
+const RUBRIC = {
+  personnages: () => ficheList('personnages'), lieux: () => ficheList('lieux'), objets: () => ficheList('objets'),
+  relations: () => (doc.personnages.length < 2 ? none('arrows-left-right', 'Il faut au moins deux personnages pour décrire une relation.')
+    : (doc.relations.length ? `<div class="sc-people">${doc.relations.map(relationCard).join('')}</div>` : none('arrows-left-right', 'Ce qu\'un personnage veut, cache ou ignore d\'un autre.')) + addRow('relations', 'Relation')),
+  chronologie: () => (doc.chronologie.length ? `<ol class="sc-time">${doc.chronologie.map(faitRow).join('')}</ol>` : none('timeline-event', 'Les faits dans l\'ordre où ils arrivent, même ceux qu\'on ne montre pas.')) + addRow('chronologie', 'Fait'),
+};
+
+function ficheCard(kind, c, i) {
+  const f = FICHES[kind], at = `${kind}.${i}`, on = doc.pages.flatMap((p, n) => (onPage(doc, p, c) ? [n] : []));
+  const links = kind === 'personnages' ? doc.relations.filter(r => r.de === c.id || r.vers === c.id) : [];
+  return `<section class="sc-card"><div class="sc-card-head"><input type="text" data-f="${at}.nom" ${kind === 'personnages' ? `data-name="${i}"` : ''} value="${esc(c.nom)}" placeholder="Nom" aria-label="${esc(f.nom)}">${iconBtn('del', 'trash', `Supprimer ${c.nom || f.one}`, i, '', kind)}</div>
+    <div class="sc-imgs">${c.images.map((m, n) => `<button class="sc-img" type="button" data-do="img" data-i="${i}" data-j="${n}" data-k="${kind}" aria-label="${esc(m.legende || `Image ${n + 1}`)}"><img data-img="${m.id}" alt="" hidden>${icon('photo')}</button>`).join('')}<button class="sc-img add" type="button" data-do="img-add" data-i="${i}" data-k="${kind}" aria-label="Ajouter des images" data-tip="Ajouter des images|Croquis, photos de repérage. Elles suivent sur tes autres appareils.">${icon('photo-plus')}</button></div>
+    ${f.fields.map(([key, label, ph, rows]) => (rows ? area(`${at}.${key}`, label, ph, rows) : line(`${at}.${key}`, label, ph))).join('')}
+    <div class="sc-chips"><span class="sc-sub">${on.length ? 'Pages' : `Sur aucune page : ${kind === 'lieux' ? 'choisis ce lieu dans une scène ou écris son nom' : 'le nom doit y être écrit'}.`}</span>${on.map(n => jump(n, n + 1)).join('')}</div>
+    ${links.length ? `<div class="sc-chips">${links.map(r => `<button class="sc-chip" type="button" data-rub="relations">${icon('arrows-left-right')} ${esc((doc.personnages.find(x => x.id === (r.de === c.id ? r.vers : r.de)) || { nom: '' }).nom.trim() || 'À choisir')}</button>`).join('')}</div>` : ''}</section>`;
+}
+
+const persoPick = (path, label) => `<select data-f="${path}" data-redraw aria-label="${label}"><option value="">Choisir</option>${doc.personnages.map(c => `<option value="${c.id}" ${c.id === get(path) ? 'selected' : ''}>${esc(c.nom.trim() || 'Sans nom')}</option>`).join('')}</select>`;
+function relationCard(r, i) {
+  const at = `relations.${i}`, who = id => esc((doc.personnages.find(c => c.id === id) || { nom: '' }).nom.trim()), a = who(r.de) || 'Le premier', b = who(r.vers) || 'l\'autre';
+  return `<section class="sc-card"><div class="sc-card-head sc-pair">${persoPick(at + '.de', 'Personnage')}${icon('arrow-right')}${persoPick(at + '.vers', 'Autre personnage')}${iconBtn('del', 'trash', 'Supprimer la relation', i, '', 'relations')}</div>
+    ${area(at + '.veut', `Ce que ${a} veut de ${b}`, '', 1)}${area(at + '.cache', `Ce que ${a} cache à ${b}`, '', 1)}${area(at + '.ignore', `Ce que ${a} ignore de ${b}`, '', 1)}</section>`;
+}
+
+function faitRow(f, i) {
+  const at = `chronologie.${i}`;
+  return `<li><input type="text" data-f="${at}.quand" value="${esc(f.quand)}" placeholder="Quand" aria-label="Fait ${i + 1} : quand">
+    <select data-f="${at}.page" aria-label="Fait ${i + 1} : page"><option value="">Hors des pages</option>${doc.pages.map((p, n) => `<option value="${p.id}" ${p.id === f.page ? 'selected' : ''}>Page ${n + 1}${p.resume.trim() ? ' : ' + esc(p.resume.trim().slice(0, 40)) : ''}</option>`).join('')}</select>
+    ${iconBtn('fait-menu', 'dots', `Options du fait ${i + 1}`, i)}
+    <textarea data-f="${at}.texte" rows="1" placeholder="Ce qui arrive" aria-label="Fait ${i + 1} : ce qui arrive">${esc(f.texte)}</textarea></li>`;
+}
+
+function addItem(kind, at = doc[kind].length) {
+  doc[kind].splice(at, 0, kind === 'relations' ? newRelation() : kind === 'chronologie' ? newFait() : FICHES[kind].make());
+  changed(); renderBody();
+  focusField(`${kind}.${at}.${kind === 'relations' ? 'de' : kind === 'chronologie' ? 'quand' : 'nom'}`);
+}
+const filled = o => Object.entries(o).some(([k, v]) => k !== 'id' && (Array.isArray(v) ? v.length : String(v || '').trim()));
+const delItem = (kind, i) => removeFrom(doc[kind], i, `${{ relations: 'Relation supprimée', chronologie: 'Fait supprimé' }[kind] || `${doc[kind][i].nom.trim() || 'Sans nom'} : fiche supprimée`}.`, filled(doc[kind][i]));
+
+function faitMenu(i) {
+  const l = doc.chronologie, move = to => { l.splice(to, 0, l.splice(i, 1)[0]); changed(); renderBody(); }, n = doc.pages.findIndex(p => p.id === l[i].page);
+  menuModal(l[i].quand.trim() || `Fait ${i + 1}`, [
+    n >= 0 && ['script', `Aller à la page ${n + 1}`, () => goTo(n)],
+    ['plus', 'Insérer un fait après', () => addItem('chronologie', i + 1)],
+    i > 0 && ['arrow-up', 'Monter', () => move(i - 1)],
+    i < l.length - 1 && ['arrow-down', 'Descendre', () => move(i + 1)],
+    ['trash', 'Supprimer', () => delItem('chronologie', i), { danger: true }],
+  ]);
+}
+
+// ── Images des fiches ──
+
+const IMG_MAX = 1600, urls = new Map();   // urls : adresse locale de chaque image déjà lue
+async function imageUrl(id) {
+  if (!urls.has(id)) {
+    const rec = await getLayerRec(IMAGE_BOX, id);
+    if (!rec) return null;   // pas encore arrivée d'un autre appareil
+    if (!urls.has(id)) urls.set(id, URL.createObjectURL(new Blob([rec.jpg], { type: 'image/jpeg' })));
+  }
+  return urls.get(id);
+}
+function showImages(root = box) {
+  if (root) $$('img[data-img]', root).forEach(async el => { const u = await imageUrl(el.dataset.img); if (u) { el.src = u; el.hidden = false; } });
+}
+window.addEventListener('fusain:script-images', () => showImages());
+
+// Réduit une image à 1600 px au plus, en JPEG sur fond blanc.
+async function shrink(file) {
+  const src = URL.createObjectURL(file);
+  try {
+    const im = new Image(); im.src = src; await im.decode();
+    const k = Math.min(1, IMG_MAX / Math.max(im.naturalWidth, im.naturalHeight)), c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(im.naturalWidth * k)); c.height = Math.max(1, Math.round(im.naturalHeight * k));
+    const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0, c.width, c.height);
+    const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', .85));
+    c.width = c.height = 0;   // Safari garde sinon la mémoire du canevas
+    return await blob.arrayBuffer();
+  } finally { URL.revokeObjectURL(src); }
+}
+
+function addImages(kind, i) {
+  const story = doc.id, fiche = doc[kind][i].id, input = document.createElement('input');
+  input.type = 'file'; input.accept = 'image/*'; input.multiple = true; input.hidden = true;
+  document.body.appendChild(input);
+  input.addEventListener('cancel', () => input.remove());
+  input.addEventListener('change', async () => {
+    const added = []; let bad = 0;
+    for (const file of input.files) {
+      try { const id = uid(); await putLayerRec(IMAGE_BOX, id, { jpg: await shrink(file), pushed: false }); added.push({ id, legende: '' }); } catch (err) { console.warn(err); bad++; }
+    }
+    input.remove();
+    if (bad) toast(`${plural(bad, 'image illisible', 'images illisibles')}.`, { type: 'error' });
+    // l'histoire a pu être relue, ou quittée, pendant la préparation
+    const target = doc && doc.id === story && doc[kind].find(f => f.id === fiche);
+    if (!added.length) return;
+    if (!target) { toast('Histoire fermée avant la fin : ajoute à nouveau les images.', { type: 'error' }); return; }
+    target.images.push(...added); changed(); renderBody();
+  });
+  input.click();
+}
+
+function imageModal(kind, i, n) {
+  const d = doc, fiche = doc[kind][i], img = fiche.images[n];
+  const m = openModal({
+    title: fiche.nom.trim() || 'Image', wide: true, noFocus: true,
+    body: `<div class="sc-view"><img data-img="${img.id}" alt="${esc(img.legende)}" hidden><p class="sc-sub">Cette image arrive d'un autre appareil.</p></div><label class="field"><span>Légende</span><input type="text" id="im-text" maxlength="160" value="${esc(img.legende)}"></label>`,
+    actions: [{ label: 'Supprimer', kind: 'danger', onClick: () => stale(d) || void removeFrom(fiche.images, fiche.images.indexOf(img), 'Image retirée.', true) },
+      { label: 'Enregistrer', kind: 'primary', onClick: (close, el) => { if (stale(d)) return; img.legende = $('#im-text', el).value.trim(); changed(); renderBody(); } }],
+  });
+  showImages(m.el);
 }
 
 // ── Vue d'ensemble : les pages en vis-à-vis, comme dans l'album (la page 1 est seule, à droite) ──
@@ -205,19 +323,20 @@ function persoCard(c, i) {
 function overview() {
   const spreads = [];
   doc.pages.forEach((p, i) => { if (i === 0 || i % 2 === 1) spreads.push([]); spreads[spreads.length - 1].push(i); });
-  const people = doc.personnages.filter(c => c.nom.trim());
-  return `${people.length ? `<div class="sc-chips sc-filter">${people.map(c => `<button class="sc-chip${c.id === focusCast ? ' on' : ''}" type="button" data-do="cast" data-k="${c.id}" aria-pressed="${c.id === focusCast}" data-tip="${esc(c.nom)}|Met en avant les pages où ce personnage apparaît.">${icon('user')} ${esc(c.nom)}</button>`).join('')}</div>` : ''}
+  const items = RUBS.filter(([k]) => FICHES[k]).flatMap(([k, , ic]) => doc[k].filter(c => c.nom.trim()).map(c => [c, k === 'personnages' ? 'user' : ic]));
+  return `${items.length ? `<div class="sc-chips sc-filter">${items.map(([c, ic]) => `<button class="sc-chip${c.id === focusCast ? ' on' : ''}" type="button" data-do="cast" data-k="${c.id}" aria-pressed="${c.id === focusCast}" data-tip="${esc(c.nom.replace(/\|/g, '/'))}|Met en avant les pages concernées.">${icon(ic)} ${esc(c.nom)}</button>`).join('')}</div>` : ''}
     <div class="sc-spreads">${spreads.map((s, n) => `<div class="sc-spread">${n === 0 ? '<span></span>' : ''}${s.map(sheet).join('')}</div>`).join('')}</div>
     <div class="row sc-add"><button class="btn" type="button" data-do="page-add">${icon('plus')} Page</button></div>`;
 }
 
 function sheet(i) {
   const p = doc.pages[i], sc = sceneOf(doc, p), cast = castOf(p, doc.personnages);
-  const dim = focusCast && doc.personnages.some(c => c.id === focusCast) && !cast.some(c => c.id === focusCast);
+  const focus = focusCast && [...doc.personnages, ...doc.lieux, ...doc.objets].find(c => c.id === focusCast), dim = focus && !onPage(doc, p, focus);
+  const when = doc.chronologie.filter(f => f.page === p.id && f.quand.trim()).map(f => f.quand.trim()).join(', ');
   return `<article class="sc-sheet${dim ? ' dim' : ''}" data-sheet="${i}">
     <div class="sc-sheet-head"><button class="grip" type="button" aria-label="Déplacer la page ${i + 1}" data-grip="${i}">${icon('grip-vertical')}</button><b>${i + 1}</b>${iconBtn('page-menu', 'dots', `Options de la page ${i + 1}`, i)}</div>
     <button class="sc-sheet-body" type="button" data-do="goto" data-i="${i}" aria-label="Écrire la page ${i + 1}">
-      ${sc ? `<span class="sc-scene">${esc(sceneName(sc))}</span>` : ''}
+      ${sc ? `<span class="sc-scene">${esc(sceneName(doc, sc))}</span>` : ''}${when ? `<span class="sc-sub">${esc(when)}</span>` : ''}
       <span class="sc-sheet-text${p.resume.trim() ? '' : ' none'}">${esc(p.resume.trim() || 'Sans résumé')}</span>
       <span class="sc-sub">${[p.cases.length && plural(p.cases.length, 'case'), ...cast.map(c => c.nom.trim())].filter(Boolean).map(esc).join(' · ')}</span></button>
     ${linkChips(p)}</article>`;
@@ -233,7 +352,7 @@ const castLine = p => castOf(p, doc.personnages).map(c => c.nom.trim()).join(', 
 
 function pageBlock(p, i) {
   const sc = sceneOf(doc, p), first = sc && sc !== sceneOf(doc, doc.pages[i - 1]);
-  return `${first ? `<button class="sc-scene-head" type="button" data-do="scene" data-i="${i}" data-tip="Scène|Touche pour changer le titre, le lieu ou les pages de la scène.">${icon('map-pin')} ${esc(sceneName(sc))}</button>` : ''}
+  return `${first ? `<button class="sc-scene-head" type="button" data-do="scene" data-i="${i}" data-tip="Scène|Touche pour changer le titre, le lieu ou les pages de la scène.">${icon('map-pin')} ${esc(sceneName(doc, sc))}</button>` : ''}
     <section class="sc-pg" data-page="${i}"><div class="sc-pg-head"><h3>Page ${i + 1}</h3><span class="sc-sub sc-cast" data-cast="${i}">${esc(castLine(p))}</span>${iconBtn('page-menu', 'dots', `Options de la page ${i + 1}`, i)}</div>
     <textarea class="sc-resume" data-f="pages.${i}.resume" rows="1" aria-label="Page ${i + 1} : résumé" placeholder="Ce qui se passe sur cette page">${esc(p.resume)}</textarea>
     ${linkChips(p)}
@@ -336,6 +455,8 @@ const caseText = c => !!(c.plan.trim() || c.description.trim() || c.dialogues.so
 async function onClick(e) {
   const tb = e.target.closest('[data-tab]');
   if (tb) { tab = tb.dataset.tab; render(); box.scrollTop = 0; return; }
+  const rb = e.target.closest('[data-rub]');
+  if (rb) { rub = rb.dataset.rub; renderBody(); box.scrollTop = 0; return; }
   const b = e.target.closest('[data-do]');
   if (!b || b.disabled) return;
   const i = +b.dataset.i, j = +b.dataset.j, k = +b.dataset.k, act = b.dataset.do;
@@ -344,8 +465,11 @@ async function onClick(e) {
   else if (act === 'cast') { focusCast = focusCast === b.dataset.k ? '' : b.dataset.k; renderBody(); }
   else if (act === 'scene') sceneModal(i);
   else if (act === 'link') linkModal(i, doc.renvois.find(r => r.id === b.dataset.k));
-  else if (act === 'perso-add') { doc.personnages.push(newPerso()); changed(); renderBody(); focusField(`personnages.${doc.personnages.length - 1}.nom`); }
-  else if (act === 'perso-del') { const c = doc.personnages[i]; removeFrom(doc.personnages, i, `${c.nom.trim() || 'Personnage'} : fiche supprimée.`, [c.nom, c.role, c.objectif, c.obstacle, c.notes].some(v => v.trim())); }
+  else if (act === 'add') addItem(b.dataset.k);
+  else if (act === 'del') delItem(b.dataset.k, i);
+  else if (act === 'fait-menu') faitMenu(i);
+  else if (act === 'img-add') addImages(b.dataset.k, i);
+  else if (act === 'img') imageModal(b.dataset.k, i, j);
   else if (act === 'page-add') addPage();
   else if (act === 'page-menu') pageMenu(i);
   else if (act === 'case-add') addCase(i);
@@ -405,15 +529,15 @@ function sceneModal(i) {
   while (cur && doc.pages[end + 1] && doc.pages[end + 1].scene === cur.id) end++;
   const m = openModal({
     title: `Scène de la page ${i + 1}`, narrow: true, noFocus: true,
-    body: `<label class="field"><span>Scène</span><select id="sn-pick"><option value="">Aucune</option>${doc.scenes.map(s => `<option value="${s.id}" ${s === cur ? 'selected' : ''}>${esc(sceneName(s))}</option>`).join('')}<option value="new" ${doc.scenes.length ? '' : 'selected'}>Nouvelle scène</option></select></label>
-      <div id="sn-edit"><label class="field"><span>Titre</span><input type="text" id="sn-title" maxlength="120"></label><label class="field"><span>Lieu, moment</span><input type="text" id="sn-place" maxlength="120" placeholder="Intérieur, nuit"></label></div>
+    body: `<label class="field"><span>Scène</span><select id="sn-pick"><option value="">Aucune</option>${doc.scenes.map(s => `<option value="${s.id}" ${s === cur ? 'selected' : ''}>${esc(sceneName(doc, s))}</option>`).join('')}<option value="new" ${doc.scenes.length ? '' : 'selected'}>Nouvelle scène</option></select></label>
+      <div id="sn-edit"><label class="field"><span>Titre</span><input type="text" id="sn-title" maxlength="120"></label><label class="field"><span>Lieu</span><select id="sn-lieu"><option value="">${doc.lieux.length ? 'Aucun' : 'Aucune fiche de lieu dans la bible'}</option>${doc.lieux.map(l => `<option value="${l.id}">${esc(l.nom.trim() || 'Sans nom')}</option>`).join('')}</select></label><label class="field"><span>Précision, moment</span><input type="text" id="sn-place" maxlength="120" placeholder="Intérieur, nuit"></label></div>
       <label class="field"><span>Jusqu'à la page</span><select id="sn-end">${doc.pages.slice(i).map((_, n) => `<option value="${i + n}" ${i + n === end ? 'selected' : ''}>${i + n + 1}</option>`).join('')}</select></label>`,
     actions: [{ label: 'Annuler' }, { label: 'Enregistrer', kind: 'primary', onClick: (close, el) => {
       if (stale(d)) return;
       const v = $('#sn-pick', el).value, to = +$('#sn-end', el).value;
       let sc = doc.scenes.find(s => s.id === v);
       if (v === 'new') doc.scenes.push(sc = newScene());
-      if (sc) { sc.titre = $('#sn-title', el).value.trim(); sc.lieu = $('#sn-place', el).value.trim(); }
+      if (sc) { sc.titre = $('#sn-title', el).value.trim(); sc.lieu = $('#sn-place', el).value.trim(); sc.lieuId = $('#sn-lieu', el).value; }
       doc.pages.forEach((p, n) => {
         if (n >= i && n <= to) p.scene = sc ? sc.id : '';
         else if (n > to && n <= end && sc === cur) p.scene = '';   // scène raccourcie
@@ -423,8 +547,9 @@ function sceneModal(i) {
     } }],
   });
   const pick = $('#sn-pick', m.el), fill = () => {
-    const s = doc.scenes.find(x => x.id === pick.value) || { titre: '', lieu: '' };
-    $('#sn-edit', m.el).hidden = !pick.value; $('#sn-title', m.el).value = s.titre; $('#sn-place', m.el).value = s.lieu;
+    const s = doc.scenes.find(x => x.id === pick.value) || { titre: '', lieu: '', lieuId: '' };
+    $('#sn-edit', m.el).hidden = !pick.value; $('#sn-title', m.el).value = s.titre; $('#sn-place', m.el).value = s.lieu; $('#sn-lieu', m.el).value = s.lieuId;
+    if ($('#sn-lieu', m.el).selectedIndex < 0) $('#sn-lieu', m.el).value = '';   // fiche supprimée
   };
   pick.addEventListener('input', fill); fill();
 }
