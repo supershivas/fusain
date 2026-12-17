@@ -1,6 +1,6 @@
 # Feuille de route — Fusain
 
-Dernière mise à jour : 2026-12-16 (v1.69.0).
+Dernière mise à jour : 2026-12-17 (v1.70.0).
 
 ## Fait (v1.29.0 → v1.63.1, 22-24 novembre 2026)
 
@@ -126,7 +126,9 @@ Dernière mise à jour : 2026-12-16 (v1.69.0).
 
 ## Reste à faire
 
-### Mode scénario (v1.67 à v1.69)
+### Mode scénario (v1.67 à v1.70)
+- [x] Annuler / rétablir, historique des versions, glisser-déposer partout, impression, recherche, duplication (v1.70)
+- [ ] iPad : poignées au doigt et au Pencil, impression AirPrint du scénario
 - [x] Bible : personnages, relations, lieux, objets et motifs, chronologie, images des fiches (v1.69)
 - [ ] Montrer les fiches de la bible (images comprises) à côté du dessin, sur l'iPad
 - [x] Outil d'écriture libre à la place des sept étapes : synopsis, personnages, vue d'ensemble, scènes, renvois (v1.68)

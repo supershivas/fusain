@@ -475,21 +475,25 @@ export async function printProject(project, { onProgress = () => {}, prepare = a
   const sheets = impose(pageIdx, imposition, project.format), pageW = pageSize(project).w;
   const over = sl => (overlays.get(sl.page) || []).map(o => { const k = sl.w / pageW;
     return `<img src="${o.url}" alt="" style="left:${sl.x + o.box.x * k}mm;top:${sl.y + o.box.y * k}mm;width:${o.box.w * k}mm;height:${o.box.h * k}mm">`; }).join('');
-  const host = document.createElement('div'), style = document.createElement('style');
-  host.id = 'print-sheets';
-  style.id = 'print-page';
-  style.textContent = `@page { size: ${sheets[0].wmm}mm ${sheets[0].hmm}mm; margin: 0; }`;
+  const host = document.createElement('div'), css = `@page { size: ${sheets[0].wmm}mm ${sheets[0].hmm}mm; margin: 0; }`;
   host.innerHTML = sheets.map(sh => `<div class="print-sheet" style="width:${sh.wmm}mm;height:${sh.hmm}mm">${sh.slots.map(sl =>
     `<img src="${urls.get(sl.page)}" alt="" style="left:${sl.x}mm;top:${sl.y}mm;width:${sl.w}mm;height:${sl.h}mm${sl.label ? ';outline:0.2mm solid #999' : ''}">` + over(sl) +
     (sl.label ? `<span style="left:${sl.x}mm;top:${sl.y + sl.h + 1.5}mm">${sl.label}</span>` : '')).join('')}</div>`).join('');
+  await printSheets(host, css, () => { urls.forEach(u => URL.revokeObjectURL(u)); overlays.forEach(l => l.forEach(o => URL.revokeObjectURL(o.url))); }, ready);
+}
+
+// Imprime des feuilles déjà composées (planches, scénario) : seules visibles à l'impression (`#print-sheets`, style.css).
+export async function printSheets(host, css, onClean = () => {}, ready = () => {}) {
+  printCleanup?.();
+  const style = document.createElement('style');
+  host.id = 'print-sheets'; style.id = 'print-page'; style.textContent = css;
   document.head.appendChild(style);
   document.body.appendChild(host);
   await Promise.all([...host.querySelectorAll('img')].map(im => im.decode().catch(() => {})));
   // Safari (iPad) rend la main et lance « afterprint » avant d'avoir fini d'imprimer : les feuilles, invisibles à l'écran,
   // restent en place jusqu'à la prochaine impression ou 10 min.
-  printCleanup?.();
   const timer = setTimeout(() => printCleanup?.(), 600000);
-  printCleanup = () => { clearTimeout(timer); host.remove(); style.remove(); urls.forEach(u => URL.revokeObjectURL(u)); overlays.forEach(l => l.forEach(o => URL.revokeObjectURL(o.url))); printCleanup = null; };
+  printCleanup = () => { clearTimeout(timer); host.remove(); style.remove(); onClean(); printCleanup = null; };
   ready();
   window.print();
 }

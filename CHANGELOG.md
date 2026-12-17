@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.70.0 — 2026-12-17
+- Scénario : annuler et rétablir partout (boutons, Ctrl+Z, Ctrl+Maj+Z), et un historique des versions à comparer, restaurer ou ouvrir en copie, commun à tes appareils
+- Tout se réordonne à la poignée (pages, scènes, cases, répliques, fiches, images, chronologie), d'une page à l'autre aussi, à la souris, au doigt ou aux flèches du clavier
+- Impression du scénario et de la bible, en tout ou partie : aperçu, choix des pages, A4 ou A5, cadres à croquis
+- Recherche dans toute l'histoire (Ctrl+K), duplication d'une page, d'une case ou d'une histoire, nombre de mots par page
+- Dessin : l'impression de plusieurs planches ne s'arrête plus à la première page
+
 ## 1.69.0 — 2026-12-16
 - Scénario : un onglet Bible réunit personnages, relations, lieux, objets et motifs, et la chronologie des faits, reliés aux pages
 - Images dans les fiches de la bible (croquis, photos de repérage), avec légende, synchronisées entre tes appareils et comprises dans la sauvegarde

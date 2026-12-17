@@ -130,6 +130,52 @@ export const imagesOf = d => [...d.personnages, ...d.lieux, ...d.objets].flatMap
 export const renvoisOf = (d, page) => d.renvois.filter(r => r.de === page.id || r.vers === page.id)
   .map(renvoi => ({ renvoi, page: d.pages.findIndex(p => p.id === (renvoi.de === page.id ? renvoi.vers : renvoi.de)) })).filter(x => x.page >= 0);
 
+// Copies avec de nouveaux identifiants : une copie ne partage ni ses bulles ni ses cases avec l'original.
+const copyLine = l => ({ ...l, id: uid() });
+export const copyCase = c => ({ ...c, id: uid(), dialogues: c.dialogues.map(copyLine) });
+export const copyPage = p => ({ ...p, id: uid(), cases: p.cases.map(copyCase) });
+
+// Liste du document visée par une poignée (`script-drag.js`) : sorte, et parent dans le document.
+export function listOf(d, kind, at) {
+  const [a, b] = String(at).split('.');
+  if (kind === 'cases') return d.pages[+a].cases;
+  if (kind === 'lines') return d.pages[+a].cases[+b].dialogues;
+  if (kind === 'images') return d[a][+b].images;
+  return d[kind];
+}
+// Déplace un élément ; `to.i` = rang d'insertion avant retrait. Renvoie false si rien ne bouge, 'full' si la page est pleine.
+export function moveItem(d, kind, from, to) {
+  if (kind === 'pages') { const i = to.i > from.i ? to.i - 1 : to.i; if (i === from.i) return false; movePage(d, from.i, i); return true; }
+  const a = listOf(d, kind, from.at), b = listOf(d, kind, to.at), i = a === b && to.i > from.i ? to.i - 1 : to.i;
+  if (a === b && i === from.i) return false;
+  if (kind === 'cases' && a !== b && b.length >= MAX_CASES) return 'full';
+  b.splice(i, 0, a.splice(from.i, 1)[0]);
+  return true;
+}
+// Pages qui se suivent dans la scène de la page `i` : [première, dernière]
+export function sceneRun(d, i) {
+  const s = d.pages[i].scene; let a = i, b = i;
+  while (a > 0 && d.pages[a - 1].scene === s) a--;
+  while (b < d.pages.length - 1 && d.pages[b + 1].scene === s) b++;
+  return [a, b];
+}
+// Une scène ne se pose pas au milieu d'une autre : rang ramené au bord le plus proche.
+export function snapScene(d, i) {
+  const p = d.pages[i - 1], n = d.pages[i];
+  if (!p || !n || !p.scene || p.scene !== n.scene) return i;
+  const [a, b] = sceneRun(d, i);
+  return i - a <= b + 1 - i ? a : b + 1;
+}
+export function moveScene(d, i, to) {
+  const [a, b] = sceneRun(d, i), n = b - a + 1;
+  if (to >= a && to <= b + 1) return false;
+  d.pages.splice(to > b ? to - n : to, 0, ...d.pages.splice(a, n));
+  return true;
+}
+
+// Compte : pages, cases, répliques, mots (répliques seulement : ce qui prendra de la place dans les bulles).
+export const wordsOf = p => p.cases.reduce((s, c) => s + c.dialogues.reduce((w, l) => w + (l.texte.trim() ? l.texte.trim().split(/\s+/).filter(x => /[\p{L}\p{N}]/u.test(x)).length : 0), 0), 0);
+
 // Déplace une page ; posée au milieu d'une scène, elle en fait partie.
 export function movePage(d, from, to) {
   if (from === to || !d.pages[from]) return;

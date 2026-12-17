@@ -5,6 +5,7 @@
 import { listRecords, putRecord, updateRecord, getLayerRec, putLayerRec, deleteProjectHard, newRev, getThumb, setThumb, layerIds, delLayerRec } from './store.js';
 import { projectFromMeta, allLayers } from './model.js';
 import { listScripts, updateScript, normalizeScript, imagesOf, IMAGE_BOX } from './script-store.js';
+import { VERSION_BOX, localVersions, parseVersion, staleVersions, dropVersion } from './script-history.js';
 
 const CFG = 'fusain:supabase', SES = 'fusain:session', BUCKET = 'fusain';
 
@@ -218,11 +219,58 @@ async function syncScripts() {
   }
 }
 
+// Historique : un fichier par version, `<uid>/versions/<histoire>/<nom>.json`. Les versions d'ici partent à chaque passage ;
+// celles des autres appareils ne sont listées qu'à l'ouverture de l'historique, et lues une à une quand on les regarde.
+const verPath = (id, name) => `${userId()}/${VERSION_BOX}/${id}/${name}.json`;
+const removeFiles = async (prefixes, what) => { if (prefixes.length) await check(await api(`/storage/v1/object/${BUCKET}`, { method: 'DELETE', headers: ROW, body: JSON.stringify({ prefixes }) }), what); };
+async function pushVersions() {
+  const live = new Set((await listScripts()).map(r => r.id));
+  await pool(await layerIds(VERSION_BOX), 3, async key => {
+    const id = key.slice(0, key.indexOf('/')), rec = await getLayerRec(VERSION_BOX, key);
+    if (!rec || rec.pushed) return;
+    if (!live.has(id)) { await delLayerRec(VERSION_BOX, key); return; }   // histoire supprimée pour de bon
+    await check(await api(`/storage/v1/object/${BUCKET}/${verPath(id, key.slice(id.length + 1))}`, { method: 'POST', headers: { ...ROW, 'x-upsert': 'true' }, body: rec.json }), 'Envoi d\'une version');
+    await putLayerRec(VERSION_BOX, key, { ...rec, pushed: true });
+  });
+}
+async function remoteVersions(id) {
+  const out = [];
+  for (let offset = 0; ; offset += 500) {
+    const res = await check(await api(`/storage/v1/object/list/${BUCKET}`, { method: 'POST', headers: ROW, body: JSON.stringify({ prefix: `${userId()}/${VERSION_BOX}/${id}`, limit: 500, offset }) }), 'Lecture de l\'historique');
+    const rows = await res.json();
+    out.push(...rows.map(r => parseVersion(r.name.replace(/\.json$/, ''))).filter(Boolean));
+    if (rows.length < 500) return out;
+  }
+}
+// Toutes les versions d'une histoire, d'ici et des autres appareils ; range au passage celles qui sont de trop.
+export async function listVersions(id) {
+  const local = await localVersions(id);
+  if (!signedIn()) return { list: local, partial: false };
+  let remote;
+  try { remote = await remoteVersions(id); } catch { return { list: local, partial: true }; }
+  const all = new Map([...remote, ...local].map(v => [v.name, v])), gone = staleVersions([...all.values()]), far = new Set(remote.map(v => v.name));
+  for (const v of gone) { all.delete(v.name); await dropVersion(id, v.name); }
+  removeFiles(gone.filter(v => far.has(v.name)).map(v => verPath(id, v.name)), '').catch(() => {});
+  return { list: [...all.values()].sort((a, b) => b.at - a.at), partial: false };
+}
+export async function readVersion(id, name) {
+  const rec = await getLayerRec(VERSION_BOX, `${id}/${name}`);
+  if (rec) return rec.json;
+  const json = await (await check(await api(`/storage/v1/object/authenticated/${BUCKET}/${verPath(id, name)}`), 'Lecture de la version')).text();
+  await putLayerRec(VERSION_BOX, `${id}/${name}`, { json, pushed: true });
+  return json;
+}
+async function deleteVersions(id) {
+  for (const v of await localVersions(id)) await dropVersion(id, v.name);
+  if (signedIn()) await removeFiles((await remoteVersions(id)).map(v => verPath(id, v.name)), 'Suppression de l\'historique');
+}
+
 // Corbeille vidée : la ligne distante d'abord, sinon l'histoire reviendrait au passage suivant.
 export async function deleteRemoteScript(id) {
-  if (!signedIn()) return;
+  if (!signedIn()) { await deleteVersions(id); return; }
   const res = await api('/rest/v1/fusain_scripts?id=eq.' + id, { method: 'DELETE' });
   if (res.status !== 404) await check(res, 'Suppression du scénario');
+  await deleteVersions(id).catch(() => {});
 }
 
 // Images de la bible : `<uid>/bible/<image>.jpg`. Elles ne changent jamais, on envoie donc ce qui ne l'a pas été et on
@@ -382,6 +430,7 @@ export async function syncAll() {
     for (const row of rows) if (!localIds.has(row.id)) await pull(null, row);
     for (const rec of locals) await syncOne(rec, byId.get(rec.id));
     await syncImages();
+    await pushVersions();
     await syncLibrary();
     setStatus('idle');
   } catch (e) {

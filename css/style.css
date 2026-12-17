@@ -195,7 +195,7 @@ input[type=range]:disabled { opacity: .45; }
 .modal-head { display: flex; align-items: center; justify-content: space-between; padding: 8px 8px 0 var(--modal-padding); }
 .modal-head h2 { font-family: var(--font-title); font-size: 1.15rem; }
 .modal-body { padding: 12px var(--modal-padding) var(--modal-padding); overflow-y: auto; font-size: .92rem; line-height: 1.5; }
-.modal-body p + p { margin-top: 10px; }
+.modal-body p + p:not(:where(.pt-sheet p)) { margin-top: 10px; }
 .modal-actions { display: flex; justify-content: flex-end; gap: 10px; padding: 0 var(--modal-padding) var(--modal-padding); flex-wrap: wrap; }
 .modal-sec { border-top: 1px solid var(--border); margin-top: 18px; padding-top: 16px; }
 .modal-sec h3, .sec-title { font-size: .78rem; text-transform: uppercase; letter-spacing: .08em; color: var(--text-muted); margin-bottom: 10px; font-weight: 600; }
@@ -302,7 +302,7 @@ body:has(.optbar:not([hidden])) #toasts { bottom: calc(68px + env(safe-area-inse
 @media (hover: none) { .stage .zoombar { bottom: 8px; } }
 #print-sheets { display: none; }
 @media print {
-  html, body { height: auto !important; overflow: visible !important; background: #fff !important; }
+  html, body { position: static !important; display: block !important; height: auto !important; overflow: visible !important; background: #fff !important; }
   body > *:not(#print-sheets) { display: none !important; }
   #print-sheets { display: block; }
   .print-sheet { position: relative; overflow: hidden; break-after: page; page-break-after: always; }
